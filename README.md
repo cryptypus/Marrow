@@ -33,9 +33,9 @@ Download from [Releases](https://github.com/cryptypus/Marrow/releases/latest) or
 
 | Platform | File | Status |
 | --- | --- | --- |
-| Windows 11 (x64) | `Marrow_0.1.2_x64-setup.exe` | Tested |
-| macOS (arm64) | `.dmg` | Not tested on hardware |
-| Linux (x64) | `.deb` / `.AppImage` | Not tested on hardware |
+| Windows 11 (x64) | [`Marrow_0.1.2_x64-setup.exe`](https://github.com/cryptypus/Marrow/releases/download/v0.1.2/Marrow_0.1.2_x64-setup.exe) | Tested on Windows 11 |
+| macOS (arm64) | [`Marrow_0.1.2_aarch64.dmg`](https://github.com/cryptypus/Marrow/releases/download/v0.1.2/Marrow_0.1.2_aarch64.dmg) | Tested in CI |
+| Linux (x64) | [`Marrow_0.1.2_amd64.deb`](https://github.com/cryptypus/Marrow/releases/download/v0.1.2/Marrow_0.1.2_amd64.deb) / [`Marrow_0.1.2_amd64.AppImage`](https://github.com/cryptypus/Marrow/releases/download/v0.1.2/Marrow_0.1.2_amd64.AppImage) | Tested in CI |
 
 The Windows installer installs per user and can add **Open with Marrow** / **Open in Marrow** to File Explorer's right-click menu for files and folders. It is not signed yet, so Windows may show a warning.
 
@@ -174,7 +174,7 @@ File watching, search, Git, language servers, debuggers, terminals, live sync, b
 
 ## Limits
 
-- Tested on Windows 11 x64. macOS and Linux builds are wired up in CI but not tested on real hardware yet.
+- Tested on Windows 11 x64. On macOS arm64 and Linux x64, [GitHub Actions](https://github.com/cryptypus/Marrow/actions/runs/53015327396) passed the Rust and interface tests, built the packages and confirmed that the app started. Installation and interactive use still need manual testing on those two platforms.
 - VS Code extensions do not run.
 - Live projects have only been tested between local instances on a simulated network, and built-in AI models only against scripted test servers so far.
 - Dragging files onto the window from the OS file manager is not supported yet.
