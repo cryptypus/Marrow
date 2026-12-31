@@ -4,10 +4,10 @@ What Marrow protects, what it treats as untrusted, and the boundaries it enforce
 
 ## What Marrow protects
 
-1. **Your code and unsaved text** — preventing silent loss, corruption, or unauthorised reads/writes.
-2. **Your machine** — preventing untrusted repositories, teammates, or agents from silently executing code.
-3. **Secrets** — project secrets (`.env*`, private keys, certificates), AI provider API keys, and backup passphrases.
-4. **Everything outside the open project** — blocking path traversal and symlink escapes.
+1. **Your code and unsaved text**: preventing silent loss, corruption, or unauthorised reads/writes.
+2. **Your machine**: preventing untrusted repositories, teammates, or agents from silently executing code.
+3. **Secrets**: project secrets (`.env*`, private keys, certificates), AI provider API keys, and backup passphrases.
+4. **Everything outside the open project**: blocking path traversal and symlink escapes.
 
 ---
 
