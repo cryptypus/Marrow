@@ -156,16 +156,37 @@ Marrow is designed around **one shared workspace where teammates and AI agents c
 
 ## Performance
 
-Measured on a release build on Windows 11 x64:
+Measured head-to-head on **Windows 11 Pro x64** (`Intel Core i5-14400F`, `16 GB RAM`) comparing a **Marrow `0.1.0`** release build against **VS Code `1.151.1`** with a clean profile and extensions disabled:
 
-| Metric | Measured |
-| --- | --- |
-| Cold start to usable window | `0.8 s` |
-| Keystroke to screen (typical file) | `5 ms` |
-| Open a typical source file | `94 ms` |
-| Open a `110 MB` log file | `1.2 s` (`4 ms` keystroke latency) |
-| Idle CPU usage | `0.2%` of one core |
-| Project index search (`20,000` files) | `24 ms` |
+| Metric | Marrow `0.1.0` | VS Code `1.151.1` *(no extensions)* | Difference |
+| --- | --- | --- | --- |
+| Installed footprint on disk | `48.2 MB` *(`15.5 MB` installer)* | `1,060.1 MB` | **22× smaller** |
+| Warm start to editable file *(median of 3)* | `939 ms` | `1,830 ms` | **1.9× faster** |
+| Keystroke latency, 500-line file *(median / p95)* | `5.3 ms` / `9.2 ms` | `11.9 ms` / `53.7 ms` | **2.2× lower median** |
+| Idle RAM *(private working set, full tree)* | `177.2 MB` *(7 processes)* | `1,140.9 MB` *(10 processes)* | **6.4× less RAM** |
+| Open `100.3 MB` log *(2.6M lines, fresh window)* | `1,942 ms` | `3,694 ms` | **1.9× faster** |
+| Keystroke latency in `100.3 MB` log *(median / p95)* | `4.5 ms` / `6.2 ms` | `24.5 ms` / `363.5 ms` | **5.4× lower median** |
+| RAM with `100.3 MB` log open *(private working set)* | `524.4 MB` | `1,166.5 MB` | **2.2× less RAM** |
+
+Marrow's built-in project index also searches `20,000` files in `24 ms`.
+
+<details>
+<summary><strong>Methodology &amp; how to reproduce</strong></summary>
+
+Reproduce on Windows (after `pnpm tauri build`) from `app/`:
+
+```powershell
+node tests/app/measure-vs-vscode.mts
+```
+
+- **Same workspace & files**: a 500-line Rust file (`small.rs`) and a `100.3 MB` / `2,600,000`-line log file (`large.log`).
+- **Clean isolated profiles**: Marrow runs with `--data-dir <temp>`; VS Code runs with `--user-data-dir <temp> --extensions-dir <empty> --disable-extensions --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --disable-updates`. Both are launched once beforehand to initialize their profile caches.
+- **Startup & open time**: wall-clock time from process spawn until the file's text is rendered in `.monaco-editor .view-lines` over Chrome DevTools Protocol.
+- **Keystroke latency**: 40 keystrokes spaced 30 ms apart, measured inside each page from `keydown` `event.timeStamp` to the post-paint frame (`requestAnimationFrame` → `setTimeout`).
+- **Memory**: sum of Windows **Private Working Set** (`Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate`, matching Task Manager without double-counting shared DLLs) across the entire process tree after a 5-second settle period.
+- **Notes**: Marrow reuses the system WebView2 runtime on Windows rather than bundling Chromium, which accounts for most of the disk-footprint difference. Results vary with hardware, OS, and enabled extensions.
+
+</details>
 
 ---
 
