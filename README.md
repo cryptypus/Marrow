@@ -13,7 +13,6 @@
 
 ![Version](https://img.shields.io/badge/VERSION-0.1.0-ff5b45?style=for-the-badge&labelColor=2b313a)
 ![Platform](https://img.shields.io/badge/PLATFORM-WINDOWS%20%E2%80%A2%20MACOS%20%E2%80%A2%20LINUX-2563eb?style=for-the-badge&labelColor=2b313a)
-![Offline](https://img.shields.io/badge/PRIVACY-LOCAL--FIRST-16a34a?style=for-the-badge&labelColor=2b313a)
 
 ![Rust](https://img.shields.io/badge/Rust-2024-b7410e?style=flat-square&logo=rust&logoColor=white&labelColor=1c2026)
 ![Tauri](https://img.shields.io/badge/Tauri-2-24C8D8?style=flat-square&logo=tauri&logoColor=24C8D8&labelColor=1c2026)
