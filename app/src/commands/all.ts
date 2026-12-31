@@ -605,9 +605,11 @@ async function targetFolder(): Promise<string | undefined> {
   return stat && (stat.type & 2) !== 0 ? first : parentOf(first);
 }
 
-const naming = (kind: "newFile" | "newFolder") => async () => {
-  const folder = await targetFolder();
+const naming = (kind: "newFile" | "newFolder") => async (target?: string) => {
+  const folder = target ?? (await targetFolder());
   if (folder === undefined) return;
+  const root = projectRoot();
+  if (root === null || !isInside(folder, root)) return;
   shell().showView("explorer");
   if (folder !== projectRoot()) await expand(folder);
   useTree.setState({ editing: { kind, folder } });
@@ -621,9 +623,31 @@ const take = (cut: boolean) => () => {
 };
 const inTree = "filesExplorerFocus && !inputFocus";
 
+registerCommand("explorer.drop", {
+  category: "Files",
+  title: "Drop Files and Folders",
+  hidden: true,
+  enabled: hasProject,
+  run: ({ paths, folder, copy: shouldCopy }) => {
+    const root = projectRoot();
+    if (!root || !isInside(folder, root)) return;
+    if (paths.some((path) => !isInside(path, root) || isInside(folder, path))) return;
+    return shouldCopy ? copyInto(paths, folder) : moveInto(paths, folder);
+  },
+});
+registerCommand("explorer.newFile", {
+  category: "Files",
+  title: "New File in Folder",
+  enabled: hasProject,
+  run: naming("newFile"),
+});
+registerCommand("explorer.newFolder", {
+  category: "Files",
+  title: "New Folder",
+  enabled: hasProject,
+  run: naming("newFolder"),
+});
 registerCommands("Files", {
-  "explorer.newFile": { title: "New File in Folder", enabled: hasProject, run: naming("newFile") },
-  "explorer.newFolder": { title: "New Folder", enabled: hasProject, run: naming("newFolder") },
   renameFile: {
     title: "Rename",
     keys: "f2",

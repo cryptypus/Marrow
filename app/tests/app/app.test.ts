@@ -14,6 +14,43 @@ afterAll(async () => {
 });
 
 describe.concurrent("the running app", () => {
+  it("drags files and folders into nested Explorer folders", async () => {
+    const root = project({
+      "source/keep.txt": "keep",
+      "target/inner/old.txt": "old",
+      "note.txt": "note",
+    });
+    const app = await launch([root]);
+    const { page } = app;
+    const tree = page.getByRole("tree", { name: "Files" });
+    const row = (name: string) => tree.locator("[data-row]", { hasText: name });
+    await row("note.txt").hover();
+    await page.mouse.down();
+    await row("target").hover();
+    await row("target").hover();
+    await row("inner").waitFor({ timeout: 4000 });
+    await row("inner").hover();
+    await page.mouse.up();
+    await until(() => existsSync(join(root, "target/inner/note.txt")), true);
+    expect(existsSync(join(root, "note.txt"))).toBe(false);
+
+    await page.keyboard.down("Control");
+    await row("source").dragTo(row("inner"));
+    await page.keyboard.up("Control");
+    await until(() => existsSync(join(root, "target/inner/source/keep.txt")), true);
+    expect(readFileSync(join(root, "source/keep.txt"), "utf8")).toBe("keep");
+    await row("source").first().dragTo(row("target"));
+    await until(() => existsSync(join(root, "target/source/keep.txt")), true);
+    expect(existsSync(join(root, "source"))).toBe(false);
+    await run(app, "marrow.undoFileOperation");
+    await until(() => existsSync(join(root, "source/keep.txt")), true);
+    expect(existsSync(join(root, "target/source"))).toBe(false);
+    await row("target").dragTo(row("inner"));
+    expect(existsSync(join(root, "target/inner/old.txt"))).toBe(true);
+    expect(app.problems).toEqual([]);
+    await app.close();
+  });
+
   it("starts with the set-up page, and then the welcome page", async () => {
     const app = await launch();
     await app.page.getByRole("button", { name: "Skip" }).click();

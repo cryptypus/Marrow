@@ -120,13 +120,82 @@ pub fn write(stream: &mut impl Write, frame: &Frame) -> Result<()> {
 
 /// Connects from this computer's own address on the tailnet, and never over another network.
 pub fn connect(from: IpAddr, to: SocketAddr) -> Result<TcpStream> {
+    #[cfg(test)]
+    let (from, to, logical) = (
+        IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+        loopback::resolve(to)?,
+        from,
+    );
     let socket = Socket::new(Domain::for_address(to), Type::STREAM, Some(Protocol::TCP))?;
     socket.bind(&SockAddr::from(SocketAddr::new(from, 0)))?;
+    #[cfg(test)]
+    let _source = loopback::Source::register(&socket, to, logical)?;
     socket.connect_timeout(&SockAddr::from(to), CONNECT)?;
     let mut stream = TcpStream::from(socket);
     prepare(&stream)?;
     greet(&mut stream)?;
     Ok(stream)
+}
+
+/// Test peers have distinct logical IPs, but only 127.0.0.1 is portable without
+/// configuring network aliases. Keep real TCP and identify each bound socket
+/// before connecting, without adding anything to the protocol.
+#[cfg(test)]
+pub(super) mod loopback {
+    use super::*;
+    use std::{
+        io,
+        net::{Ipv4Addr, TcpListener},
+        sync::LazyLock,
+    };
+
+    type Table<K, V> = LazyLock<Mutex<HashMap<K, V>>>;
+    static LISTENERS: Table<SocketAddr, SocketAddr> = LazyLock::new(Mutex::default);
+    static SOURCES: Table<(SocketAddr, SocketAddr), IpAddr> = LazyLock::new(Mutex::default);
+
+    pub fn bind(address: SocketAddr) -> io::Result<TcpListener> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        lock(&LISTENERS).insert(address, listener.local_addr()?);
+        Ok(listener)
+    }
+
+    pub fn resolve(address: SocketAddr) -> io::Result<SocketAddr> {
+        lock(&LISTENERS)
+            .get(&address)
+            .copied()
+            .ok_or(io::ErrorKind::ConnectionRefused.into())
+    }
+
+    pub fn remove(address: SocketAddr) -> Option<SocketAddr> {
+        lock(&LISTENERS).remove(&address)
+    }
+
+    pub struct Source((SocketAddr, SocketAddr));
+
+    impl Source {
+        pub fn register(socket: &Socket, to: SocketAddr, ip: IpAddr) -> io::Result<Self> {
+            let from = socket
+                .local_addr()?
+                .as_socket()
+                .ok_or(io::ErrorKind::InvalidInput)?;
+            lock(&SOURCES).insert((from, to), ip);
+            Ok(Self((from, to)))
+        }
+    }
+
+    impl Drop for Source {
+        fn drop(&mut self) {
+            lock(&SOURCES).remove(&self.0);
+        }
+    }
+
+    pub fn peer(stream: &TcpStream) -> io::Result<IpAddr> {
+        let pair = (stream.peer_addr()?, stream.local_addr()?);
+        lock(&SOURCES)
+            .get(&pair)
+            .copied()
+            .ok_or(io::ErrorKind::PermissionDenied.into())
+    }
 }
 
 pub fn prepare(stream: &TcpStream) -> Result<()> {

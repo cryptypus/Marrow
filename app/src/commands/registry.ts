@@ -11,6 +11,9 @@ import type { ViewKind } from "../viewers/kinds";
 
 /** Commands that take an argument, and which. All others take none. */
 export interface CommandArguments {
+  "explorer.newFile": string | undefined;
+  "explorer.drop": { paths: string[]; folder: string; copy: boolean };
+  "explorer.newFolder": string | undefined;
   "marrow.agents.dismiss": string;
   "vscode.open": {
     path: string;

@@ -2,7 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
-    net::{IpAddr, SocketAddr, TcpListener, TcpStream},
+    net::{IpAddr, SocketAddr, TcpStream},
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, Weak,
@@ -517,6 +517,10 @@ impl Live {
         }
         // Lets the listener notice.
         if let Some(address) = lock(&self.listening).take() {
+            #[cfg(test)]
+            let Some(address) = net::loopback::remove(address) else {
+                return;
+            };
             TcpStream::connect_timeout(&address, Duration::from_secs(1)).ok();
         }
     }
@@ -540,7 +544,11 @@ impl Live {
             ));
         }
         let address = SocketAddr::new(ip, DEFAULT_PORT);
-        let listener = TcpListener::bind(address).map_err(|error| {
+        #[cfg(test)]
+        let listener = net::loopback::bind(address);
+        #[cfg(not(test))]
+        let listener = std::net::TcpListener::bind(address);
+        let listener = listener.map_err(|error| {
             if error.kind() == std::io::ErrorKind::AddrInUse {
                 Error::unknown("Another Marrow is already live on this computer")
             } else {
@@ -579,6 +587,9 @@ impl Live {
     /// Finds out who it is, from Tailscale and not from them, and what they want.
     fn greet(self: &Arc<Self>, mut stream: TcpStream) -> Result<()> {
         net::prepare(&stream)?;
+        #[cfg(test)]
+        let ip = net::loopback::peer(&stream)?;
+        #[cfg(not(test))]
         let ip = stream.peer_addr()?.ip();
         if !self.tailnet.is_allowed_ip(ip) {
             return Err(Error::unknown("Not from the tailnet"));

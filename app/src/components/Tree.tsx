@@ -61,6 +61,7 @@ interface TreeProps {
   reveal?: number;
   onDragStart?: (row: TreeRow, event: DragEvent) => void;
   onDragEnd?: () => void;
+  expandOnHover?: (id: string) => void;
   /** Whether something can be dropped on a row, or on the empty space. */
   canDrop?: (row: TreeRow | undefined, event: DragEvent) => boolean;
   onDrop?: (row: TreeRow | undefined, event: DragEvent) => void;
@@ -86,6 +87,14 @@ export function Tree(props: TreeProps) {
   const anchor = useRef<string>(undefined);
   const typed = useRef({ text: "", at: 0 });
   const [dropRow, setDropRow] = useState<string>();
+  const { expandOnHover } = props;
+  const hovered = dropRow && rows.find((row) => row.id === dropRow)?.expanded === false
+    ? dropRow : undefined;
+  useEffect(() => {
+    if (!hovered || !expandOnHover) return;
+    const timer = window.setTimeout(() => expandOnHover(hovered), 600);
+    return () => window.clearTimeout(timer);
+  }, [hovered, expandOnHover]);
   const remembered = useScrollMemory(`tree:${label}`, scroller);
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -97,6 +106,10 @@ export function Tree(props: TreeProps) {
   });
 
   const focusedIndex = rows.findIndex((row) => row.id === focused);
+  const editingIndex = rows.findIndex((row) => row.input != null);
+  useEffect(() => {
+    if (editingIndex >= 0) virtualizer.scrollToIndex(editingIndex);
+  }, [editingIndex, virtualizer]);
   useEffect(() => {
     if (reveal > 0 && focusedIndex >= 0) virtualizer.scrollToIndex(focusedIndex);
     // oxlint-disable-next-line react/exhaustive-deps -- only when asked, not when rows move
@@ -217,7 +230,8 @@ export function Tree(props: TreeProps) {
         data-autofocus
         className="group/tree min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none"
         onKeyDown={onKeyDown}
-        onFocus={() => {
+        onFocus={(event) => {
+          if (event.target !== event.currentTarget) return;
           const [first] = rows;
           if (!focused && first) onSelect([], first.id);
         }}
@@ -232,10 +246,12 @@ export function Tree(props: TreeProps) {
             setDropRow(undefined);
           }
         }}
+        onDragEnd={() => setDropRow(undefined)}
         onDrop={(event) => {
           event.preventDefault();
           setDropRow(undefined);
-          onDrop?.(rowOf(event.target), event);
+          const row = rowOf(event.target);
+          if (canDrop?.(row, event)) onDrop?.(row, event);
         }}
       >
         <div

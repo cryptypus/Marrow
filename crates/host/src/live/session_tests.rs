@@ -33,9 +33,11 @@ pub struct Computer {
 
 impl Net {
     pub fn new(delay_ms: u64, jitter_ms: u64) -> Self {
+        static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(1);
+        let [high, low] = NEXT.fetch_add(1, Ordering::Relaxed).to_be_bytes();
         Self {
             dir: tempfile::tempdir().unwrap(),
-            prefix: [127, rand::random::<u8>().max(1), rand::random()],
+            prefix: [127, high, low],
             network: FakeNetwork {
                 people: Vec::new(),
                 delay_ms,
@@ -80,8 +82,8 @@ impl Computer {
             &dir.join("live"),
             Arc::new(move |signal| drop(lock(&sender).send(signal))),
         );
-        // Another program may have taken a moment to end.
-        wait("the port is free", || live.listen().is_ok());
+        live.listen()
+            .unwrap_or_else(|error| panic!("listening for {ip}: {error:?}"));
         Self {
             live,
             signals,

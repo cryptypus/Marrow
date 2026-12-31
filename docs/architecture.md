@@ -88,6 +88,12 @@ Pass `--data-dir <folder>` to launch an isolated Marrow instance with its own se
 
 ---
 
+## Explorer and live project tests
+
+Explorer moves and copies run through `explorer.drop` and use the same undo history as cut and paste. Hovering over a closed folder expands it after 600 ms. Hold Ctrl to copy on Windows and Linux, or Option on macOS. Dropping in empty space targets the project root.
+
+Rust collaboration tests assign each simulated computer a logical address. Each listener binds to an OS-assigned port on `127.0.0.1`. The test harness maps connected sockets back to those logical addresses so the tests can check peer identity without configuring loopback aliases. Production connections still use Tailscale addresses.
+
 ## Measured performance
 
 Measured on a release build (Windows 11 x64):

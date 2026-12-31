@@ -53,7 +53,14 @@ export function Menu({ entries, offersCopy = true, children }: MenuProps) {
         {children}
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
-        <ContextMenu.Content className={BOX} collisionPadding={8}>
+        <ContextMenu.Content
+          className={BOX}
+          collisionPadding={8}
+          onCloseAutoFocus={(event) => {
+            // A command may already have focused a field that commits on blur.
+            if (document.activeElement?.matches('[role="tree"] input')) event.preventDefault();
+          }}
+        >
           <Entries kit={ContextMenu} entries={shown} />
         </ContextMenu.Content>
       </ContextMenu.Portal>

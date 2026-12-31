@@ -1,6 +1,6 @@
 /** Right-click menus in the real app: exactly what was clicked, and by keyboard too. */
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator } from "playwright-core";
 import { afterAll, describe, expect } from "vitest";
@@ -44,6 +44,26 @@ const git = (cwd: string, ...args: string[]) => {
 };
 
 describe("right-click menus", { concurrent: true, timeout: 90_000 }, () => {
+  it("creates files from the Explorer context menu", async () => {
+    const root = project({ "src/old.txt": "old" });
+    const app = await launchAs(network(1), 0, [root]);
+    const tree = app.page.getByRole("tree", { name: "Files" });
+    const create = async (folder: string, name: string) => {
+      await choose(app, "New file");
+      const input = tree.getByRole("textbox", { name: "File name" });
+      await input.waitFor({ timeout: 3000 });
+      await app.page.keyboard.type(name);
+      await app.page.keyboard.press("Enter");
+      await until(async () => existsSync(join(folder, name)), true);
+    };
+    await menuOf(app, tree.locator("[data-row]", { hasText: "src" }));
+    await create(join(root, "src"), "child.txt");
+    await menuOf(app, tree, { x: 20, y: 150 });
+    await create(root, "root.txt");
+    expect(app.problems).toEqual([]);
+    await app.close();
+  });
+
   it("offers only commands that exist, and nothing of AI while it is off", async () => {
     const root = project({ "a.ts": "const one = 1;\nconst two = 2;\n", "b/c.txt": "x\n" });
     const app = await launchAs(network(1), 0, [root]);

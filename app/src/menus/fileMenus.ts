@@ -29,8 +29,8 @@ const system: MenuItem<Files>[] = [
   { command: "openInTerminal", label: "Open in terminal" },
 ];
 const making: MenuItem<Files>[] = [
-  { command: "explorer.newFile", label: "New file…" },
-  { command: "explorer.newFolder", label: "New folder…" },
+  { command: "explorer.newFile", label: "New file…", with: ({ paths }) => paths[0] },
+  { command: "explorer.newFolder", label: "New folder…", with: ({ paths }) => paths[0] },
 ];
 const paste: MenuItem<Files> = {
   command: "filesExplorer.paste",

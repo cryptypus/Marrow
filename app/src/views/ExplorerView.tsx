@@ -9,14 +9,7 @@ import type { MenuEntry } from "../components/Menu";
 import type { ViewProps } from "../components/Sidebar";
 import { Tree, type TreeRow } from "../components/Tree";
 import { changeTone, LETTERS, useGit } from "../git/store";
-import {
-  copyInto,
-  createFile,
-  createFolder,
-  moveInto,
-  problemWithName,
-  rename,
-} from "../stores/fileOperations";
+import { createFile, createFolder, problemWithName, rename } from "../stores/fileOperations";
 import { AgentRow, isThere } from "../agents/AgentFace";
 import { useAgents } from "../agents/store";
 import type { AgentInfo } from "../host/agents";
@@ -25,15 +18,16 @@ import { visitors as findVisitors, type Visitor } from "../live/people";
 import { comingByFolder, useLive } from "../live/store";
 import { openFile } from "../stores/files";
 import { run } from "../stores/notifications";
-import { useProject } from "../stores/project";
+import { isMac, useProject } from "../stores/project";
 import { useSession } from "../stores/session";
 import { collapse, type Entry, expand, inOrder, isExpanded, useTree } from "../stores/tree";
 import { fileIcon } from "../utils/fileIcons";
 import { baseName, isInside, join, parentOf, pathKey, relativeTo, samePath } from "../utils/paths";
 import { menuFor } from "../menus/registry";
 
-/** Files being dragged. Drag events only expose their data when dropped. */
-let dragged: string[] | undefined;
+const explorerDrag = "application/x-marrow-explorer";
+const copying = (event: { altKey: boolean; ctrlKey: boolean }) =>
+  isMac() ? event.altKey : event.ctrlKey;
 
 export function ExplorerView({ tools }: ViewProps) {
   const root = useProject((state) => state.root);
@@ -120,6 +114,7 @@ function shownPath(root: string, shared: string, open: Set<string>): string {
 }
 
 function Files({ root }: { root: string }) {
+  const dragged = useRef<string[] | undefined>(undefined);
   const { folders, selected, focused, editing, reveal } = useTree();
   const expanded = useSession((state) => state.expanded);
   const byPath = useGit((state) => state.byPath);
@@ -230,26 +225,36 @@ function Files({ root }: { root: string }) {
       onToggle={(row) => (isExpanded(row.id) ? collapse(row.id) : void expand(row.id))}
       menu={menu}
       onDragStart={(row, event) => {
-        dragged = selected.includes(row.id) ? selected : [row.id];
-        setDraggedFiles(dragged.filter((path) => entries.get(path)?.isFolder === false));
+        const paths = selected.includes(row.id) ? selected : [row.id];
+        dragged.current = paths;
+        const files = paths.filter((path) => entries.get(path)?.isFolder === false);
+        setDraggedFiles(files.length ? files : undefined);
         event.dataTransfer.effectAllowed = "copyMove";
-        event.dataTransfer.setData("text/plain", dragged.join("\n"));
+        event.dataTransfer.setData(explorerDrag, "1");
+        event.dataTransfer.setData("text/plain", paths.join("\n"));
       }}
       onDragEnd={() => {
-        dragged = undefined;
+        dragged.current = undefined;
         setDraggedFiles(undefined);
       }}
-      canDrop={(row) => {
+      expandOnHover={expand}
+      canDrop={(row, event) => {
+        const paths = dragged.current;
+        if (!paths || row?.input || !event.dataTransfer.types.includes(explorerDrag)) return false;
         const target = folderOf(row);
-        return dragged !== undefined && dragged.every((path) => !isInside(target, path));
+        if (paths.some((path) => isInside(target, path))) return false;
+        const copy = copying(event);
+        if (!copy && paths.every((path) => samePath(parentOf(path), target))) return false;
+        event.dataTransfer.dropEffect = copy ? "copy" : "move";
+        return true;
       }}
       onDrop={(row, event) => {
-        const paths = dragged;
-        if (!paths) return;
-        const target = folderOf(row);
-        // Dropped where they already are.
-        if (!event.ctrlKey && paths.every((path) => samePath(parentOf(path), target))) return;
-        run(() => (event.ctrlKey ? copyInto(paths, target) : moveInto(paths, target)));
+        const paths = dragged.current;
+        dragged.current = undefined;
+        setDraggedFiles(undefined);
+        if (paths) {
+          runCommand("explorer.drop", { paths, folder: folderOf(row), copy: copying(event) });
+        }
       }}
     />
   );
