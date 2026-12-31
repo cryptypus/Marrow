@@ -9,7 +9,7 @@
 
 # Marrow
 
-**A local-first desktop IDE built for collaboration — between humans and AI agents — written in Rust and TypeScript.**
+**A local-first desktop IDE built for collaboration between humans and AI agents; written in Rust and TypeScript.**
 
 ![Version](https://img.shields.io/badge/VERSION-0.1.0-ff5b45?style=for-the-badge&labelColor=2b313a)
 ![Platform](https://img.shields.io/badge/PLATFORM-WINDOWS%20%E2%80%A2%20MACOS%20%E2%80%A2%20LINUX-2563eb?style=for-the-badge&labelColor=2b313a)
