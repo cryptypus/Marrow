@@ -12,7 +12,10 @@ fn allowed(url: &Url) -> bool {
         && url.username().is_empty()
         && url.password().is_none()
         && url.host_str().is_some_and(|host| {
-            !matches!(host.trim_end_matches('.'), "tauri.localhost" | "asset.localhost" | "ipc.localhost")
+            !matches!(
+                host.trim_end_matches('.'),
+                "tauri.localhost" | "asset.localhost" | "ipc.localhost"
+            )
         })
 }
 
@@ -37,10 +40,11 @@ pub async fn open_browser(app: AppHandle, url: Option<String>) -> Result<(), Str
         .map_err(|e| e.to_string())?;
     let toolbar = WebviewBuilder::new(format!("browser-ui-{id}"), WebviewUrl::App(address.into()))
         .data_directory(app.state::<Windows>().data_dir.join("browser-toolbar"))
-        .auto_resize().on_new_window(|_, _| NewWindowResponse::Deny);
-    let result = window.inner_size().and_then(|size| {
-        window.add_child(toolbar, PhysicalPosition::new(0, 0), size)
-    });
+        .auto_resize()
+        .on_new_window(|_, _| NewWindowResponse::Deny);
+    let result = window
+        .inner_size()
+        .and_then(|size| window.add_child(toolbar, PhysicalPosition::new(0, 0), size));
     if let Err(e) = result {
         let _ = window.destroy();
         return Err(e.to_string());
@@ -62,8 +66,15 @@ pub enum Action {
 }
 
 #[tauri::command]
-pub async fn browser_control(webview: Webview, action: Action, top: u32) -> Result<Vec<String>, String> {
-    let id = webview.label().strip_prefix("browser-ui-").ok_or("Invalid toolbar")?;
+pub async fn browser_control(
+    webview: Webview,
+    action: Action,
+    top: u32,
+) -> Result<Vec<String>, String> {
+    let id = webview
+        .label()
+        .strip_prefix("browser-ui-")
+        .ok_or("Invalid toolbar")?;
     let window = webview.window();
     if window.label() != format!("browser-{id}") {
         return Err("Invalid window".into());
@@ -93,7 +104,9 @@ pub async fn browser_control(webview: Webview, action: Action, top: u32) -> Resu
             } else {
                 builder.profile_identifier(*b"marrow-browser01")
             };
-            window.add_child(builder, position, bounds).map_err(|e| e.to_string())?;
+            window
+                .add_child(builder, position, bounds)
+                .map_err(|e| e.to_string())?;
         }
         return Ok(vec![]);
     }
@@ -102,9 +115,17 @@ pub async fn browser_control(webview: Webview, action: Action, top: u32) -> Resu
         Action::Back => page.eval("history.back()"),
         Action::Forward => page.eval("history.forward()"),
         Action::Reload => page.reload(),
-        Action::Resize => page.set_bounds(Rect { position: position.into(), size: bounds.into() }),
+        Action::Resize => page.set_bounds(Rect {
+            position: position.into(),
+            size: bounds.into(),
+        }),
         Action::Zoom { scale } if (0.5..=2.0).contains(&scale) => page.set_zoom(scale),
-        Action::Status => return page.url().map(|u| vec![u.to_string()]).map_err(|e| e.to_string()),
+        Action::Status => {
+            return page
+                .url()
+                .map(|u| vec![u.to_string()])
+                .map_err(|e| e.to_string());
+        }
         Action::Cookies { origin, clear } => {
             let url = page.url().map_err(|e| e.to_string())?;
             if !allowed(&url) || url.origin().ascii_serialization() != origin {
@@ -121,7 +142,8 @@ pub async fn browser_control(webview: Webview, action: Action, top: u32) -> Resu
             return Ok(names);
         }
         _ => return Err("Invalid browser action".into()),
-    }.map_err(|e| e.to_string())?;
+    }
+    .map_err(|e| e.to_string())?;
     Ok(vec![])
 }
 
@@ -133,8 +155,14 @@ mod tests {
         for raw in ["http://localhost:3000", "https://example.org"] {
             assert!(allowed(&Url::parse(raw).unwrap()));
         }
-        for raw in ["file:///x", "javascript:alert(1)", "https://asset.localhost/x",
-            "http://tauri.localhost", "http://ipc.localhost", "https://user:secret@example.org"] {
+        for raw in [
+            "file:///x",
+            "javascript:alert(1)",
+            "https://asset.localhost/x",
+            "http://tauri.localhost",
+            "http://ipc.localhost",
+            "https://user:secret@example.org",
+        ] {
             assert!(!allowed(&Url::parse(raw).unwrap()));
         }
     }
