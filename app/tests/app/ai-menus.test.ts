@@ -56,9 +56,13 @@ const shot = async (app: Someone, name: string) => {
 const boxOf = (app: Someone, name: string) => app.page.getByRole("dialog", { name });
 const rowOf = (app: Someone, name: string) =>
   app.page.locator('[data-view="explorer"] [data-row]', { hasText: name });
+const gitAsTest = (cwd: string, ...args: string[]) =>
+  spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", ...args], {
+    cwd,
+    encoding: "utf8",
+  });
 const git = (cwd: string, ...args: string[]) => {
-  const who = ["-c", "user.name=Test", "-c", "user.email=test@example.com"];
-  const { status, stderr } = spawnSync("git", [...who, ...args], { cwd, encoding: "utf8" });
+  const { status, stderr } = gitAsTest(cwd, ...args);
   if (status !== 0) throw new Error(stderr);
 };
 
@@ -473,7 +477,9 @@ describe("AI in the menus", { concurrent: true, timeout: 120_000 }, () => {
       writeFileSync(join(folder, "sum.py"), FILES["sum.py"].replace("a + b", "a - b"));
       git(folder, "commit", "-qam", "Mine");
       // It stops at the conflict, as it should.
-      expect(spawnSync("git", ["merge", "-q", "other"], { cwd: folder }).status).toBe(1);
+      const merge = gitAsTest(folder, "merge", "-q", "other");
+      if (merge.status !== 1)
+        throw new Error(merge.stderr || merge.stdout || "Expected a conflict");
     });
     await run(app, "workbench.view.scm");
     const view = app.page.locator('[data-view="git"]');

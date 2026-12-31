@@ -1,5 +1,5 @@
 /** Steps that the tests of the app share. */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { inspect, isDeepStrictEqual } from "node:util";
@@ -9,7 +9,8 @@ import { pictures, remove, type RunningApp } from "./launch.ts";
 const folders: string[] = [];
 
 export function project(files: Record<string, string>): string {
-  const folder = mkdtempSync(join(tmpdir(), "marrow-project-"));
+  // Windows TEMP can use an 8.3 alias. Open files under the same full path as the app.
+  const folder = mkdtempSync(join(realpathSync.native(tmpdir()), "marrow-project-"));
   folders.push(folder);
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(folder, name)), { recursive: true });
