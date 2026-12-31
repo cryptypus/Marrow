@@ -4,9 +4,8 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type Page, chromium } from "playwright-core";
@@ -30,25 +29,44 @@ export interface RunningApp {
   close(): Promise<void>;
 }
 
-async function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0));
-    });
-  });
+function endpoint(file: string) {
+  try {
+    const [port, path] = readFileSync(file, "utf8").split(/\r?\n/);
+    if (port && /^\d{1,5}$/.test(port) && path && /^\/devtools\/browser\/[\da-f-]+$/i.test(path)) {
+      return `ws://127.0.0.1:${port}${path}`;
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  return undefined;
 }
 
-async function connect(port: number): Promise<Browser> {
+async function connect(
+  file: string,
+  previous: string | undefined,
+  child: ChildProcess,
+): Promise<Browser> {
   const end = Date.now() + 30_000;
-  for (;;) {
-    try {
-      return await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-    } catch (error) {
-      if (Date.now() > end) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 200));
+  let cause: unknown;
+  while (Date.now() < end) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(
+        `Marrow exited before WebView2 started (${child.exitCode ?? child.signalCode})`,
+      );
     }
+    const url = endpoint(file);
+    if (url && url !== previous) {
+      try {
+        return await chromium.connectOverCDP(url, { timeout: 3000 });
+      } catch (error) {
+        cause = error;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
+  throw new Error(cause ? "Could not connect to WebView2" : `WebView2 did not publish ${file}`, {
+    cause,
+  });
 }
 
 /** Puts the window mostly below the corner of the screen, so that tests do not get in the way. */
@@ -117,47 +135,63 @@ async function webViewEnded(data: string) {
 export async function launch(words: string[] = [], dataDir?: string): Promise<RunningApp> {
   const data = dataDir ?? mkdtempSync(join(tmpdir(), "marrow-test-"));
   placeAside(data, words[0]);
-  const port = await freePort();
+  // WebView2 binds its own free port. A profile reused after a crash can still have the old URL.
+  const file = join(data, "webview/EBWebView/DevToolsActivePort");
+  const previous = endpoint(file);
   const child: ChildProcess = spawn(program, ["--data-dir", data, ...words], {
     stdio: "inherit",
     env: {
       ...process.env,
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --disable-features=CalculateNativeWinOcclusion`,
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+        "--remote-debugging-port=0 --disable-features=CalculateNativeWinOcclusion",
     },
   });
-  const ended = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-  const browser = await connect(port);
-  const context = browser.contexts()[0];
-  if (!context) throw new Error("The app has no page");
-  const page = context.pages()[0] ?? (await context.waitForEvent("page"));
-  const problems: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") problems.push(`${message.text()} ${message.location().url}`);
-  });
-  page.on("pageerror", (error) => problems.push(error.stack ?? error.message));
-  await page.waitForFunction(() => window.marrow && document.querySelector("footer"));
+  const ended = new Promise<void>((resolve) => child.once("close", () => resolve()));
   const kill = async () => {
-    // With its web view, which would otherwise hold on to the data folder.
-    spawnSync("taskkill", ["/f", "/t", "/pid", String(child.pid)]);
+    if (child.pid && child.exitCode === null && child.signalCode === null) {
+      spawnSync("taskkill", ["/f", "/t", "/pid", String(child.pid)]);
+    }
     await ended;
     await webViewEnded(data);
   };
-  const app: RunningApp = {
-    page,
-    browser,
-    dataDir: data,
-    pid: child.pid,
-    problems,
-    kill: async () => {
-      running.delete(app);
-      await kill();
-    },
-    close: async () => {
-      await app.kill();
-      await remove(data);
-    },
-  };
-  running.add(app);
-  ofTest.getStore()?.push(app);
-  return app;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("spawn", resolve);
+    });
+    const browser = await connect(file, previous, child);
+    const context = browser.contexts()[0];
+    if (!context) throw new Error("The app has no page");
+    const page = context.pages()[0] ?? (await context.waitForEvent("page", { timeout: 30_000 }));
+    const problems: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") problems.push(`${message.text()} ${message.location().url}`);
+    });
+    page.on("pageerror", (error) => problems.push(error.stack ?? error.message));
+    await page.waitForFunction(() => window.marrow && document.querySelector("footer"), undefined, {
+      timeout: 30_000,
+    });
+    const app: RunningApp = {
+      page,
+      browser,
+      dataDir: data,
+      pid: child.pid,
+      problems,
+      kill: async () => {
+        running.delete(app);
+        await kill();
+      },
+      close: async () => {
+        await app.kill();
+        await remove(data);
+      },
+    };
+    running.add(app);
+    ofTest.getStore()?.push(app);
+    return app;
+  } catch (error) {
+    await kill();
+    if (!dataDir) await remove(data);
+    throw error;
+  }
 }

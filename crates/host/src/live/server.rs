@@ -834,7 +834,7 @@ impl Live {
                 if live.is_closed.load(Ordering::Relaxed) {
                     return;
                 }
-                live.ask_around();
+                live.discover(false);
                 drop(live);
                 // Announcements bring news at once. This finds what they missed.
                 thread::sleep(Duration::from_secs(20));
@@ -842,8 +842,12 @@ impl Live {
         });
     }
 
-    /// Asks everyone who is online what they have live.
+    /// An explicit refresh must retry even peers that failed the last background check.
     pub fn ask_around(self: &Arc<Self>) {
+        self.discover(true);
+    }
+
+    fn discover(self: &Arc<Self>, refresh: bool) {
         // Tailscale may have been started since.
         self.listen().ok();
         let status = self.status(Duration::from_secs(3));
@@ -874,9 +878,10 @@ impl Live {
         let ask: Vec<IpAddr> = online
             .into_iter()
             .filter(|ip| {
-                lock(&self.silent)
-                    .get(ip)
-                    .is_none_or(|(until, _)| Instant::now() >= *until)
+                refresh
+                    || lock(&self.silent)
+                        .get(ip)
+                        .is_none_or(|(until, _)| Instant::now() >= *until)
             })
             .collect();
         for some in ask.chunks(16) {
@@ -983,4 +988,18 @@ fn is_id(id: &str) -> bool {
 
 fn same_folder(a: &Path, b: &Path) -> bool {
     a == b || same_file::is_same_file(a, b).unwrap_or(false)
+}
+
+#[cfg(test)]
+#[test]
+fn manual_refresh_retries_a_peer_during_backoff() {
+    let mut network = super::session::tests::Net::new(0, 0);
+    let ann = network.add("Ann");
+    let bea = network.add("Bea");
+    let ip = bea.live.address().unwrap();
+    lock(&ann.live.silent).insert(ip, (Instant::now() + Duration::from_secs(120), 4));
+    ann.live.discover(false);
+    assert!(lock(&ann.live.silent).contains_key(&ip));
+    ann.live.ask_around();
+    assert!(!lock(&ann.live.silent).contains_key(&ip));
 }

@@ -4,7 +4,7 @@
  * with 20,000 files is made. It fails if something is clearly slower than it should be.
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +15,7 @@ import { launchAs, network, type Someone } from "./people.ts";
 const [given, delay = "0"] = process.argv.slice(2);
 
 function makeProject(count: number): string {
-  const root = join(mkdtempSync(join(tmpdir(), "marrow-project-")), "large");
+  const root = join(mkdtempSync(join(realpathSync.native(tmpdir()), "marrow-project-")), "large");
   for (let index = 0; index < count; index += 1) {
     const folder = join(root, `part${index % 100}`, `area${index % 7}`);
     if (index < 700) mkdirSync(folder, { recursive: true });
