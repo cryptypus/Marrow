@@ -96,7 +96,7 @@ async function measureKeyLatency(page: Page, count = 40): Promise<{ medianMs: nu
   await wait(200);
   await page.evaluate(() => {
     const times: number[] = [];
-    Object.assign(window, { __benchTimes: times });
+    Object.assign(window, { benchTimes: times });
     const handler = ({ timeStamp }: KeyboardEvent) => {
       requestAnimationFrame(() => setTimeout(() => times.push(performance.now() - timeStamp)));
     };
@@ -108,7 +108,7 @@ async function measureKeyLatency(page: Page, count = 40): Promise<{ medianMs: nu
   }
   await wait(150);
   const times = await page.evaluate(
-    () => (window as unknown as { __benchTimes: number[] }).__benchTimes ?? [],
+    () => (window as unknown as { benchTimes: number[] }).benchTimes ?? [],
   );
   return {
     medianMs: Math.round(median(times) * 10) / 10,
