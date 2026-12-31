@@ -399,12 +399,60 @@ impl Workshop {
         }
     }
 
+    pub(super) fn talk_seat(&self, seat_id: &str) -> Option<Arc<Seat>> {
+        lock(&self.talks.rooms)
+            .values()
+            .find(|room| room.seat.id == seat_id)
+            .map(|room| Arc::clone(&room.seat))
+    }
+
+    pub(super) fn all_talk_seats(&self) -> Vec<Arc<Seat>> {
+        lock(&self.talks.rooms)
+            .values()
+            .map(|room| Arc::clone(&room.seat))
+            .collect()
+    }
+
+    pub(super) fn clear_talk_for_seat(&self, seat_id: &str) {
+        let rooms: Vec<Arc<Room>> = lock(&self.talks.rooms)
+            .values()
+            .filter(|room| room.seat.id == seat_id)
+            .cloned()
+            .collect();
+        for room in rooms {
+            room.is_paused.store(false, Ordering::SeqCst);
+            lock(&room.waiting).clear();
+        }
+    }
+
+    /// Waits briefly for active turns on this seat to finish unwinding after a stop.
+    pub fn wait_talk_idle(&self, seat_id: &str) {
+        let rooms: Vec<Arc<Room>> = lock(&self.talks.rooms)
+            .values()
+            .filter(|room| room.seat.id == seat_id)
+            .cloned()
+            .collect();
+        let began = Instant::now();
+        while rooms
+            .iter()
+            .any(|room| room.is_busy.load(Ordering::Acquire))
+            && began.elapsed() < Duration::from_secs(1)
+        {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     pub fn stop_talk(&self, id: &str) -> Result<()> {
-        let room = self.room(id)?;
-        room.is_paused.store(false, Ordering::Relaxed);
+        let room = lock(&self.talks.rooms).get(id).cloned();
+        let Some(room) = room else {
+            return Ok(());
+        };
+        room.is_paused.store(false, Ordering::SeqCst);
         lock(&room.waiting).clear();
-        if room.is_busy.load(Ordering::Relaxed) {
-            self.stop(&room.seat.id, "Stopped by its owner")?;
+        self.stop_seat(&room.seat, "Stopped by its owner");
+        let began = Instant::now();
+        while room.is_busy.load(Ordering::Acquire) && began.elapsed() < Duration::from_secs(1) {
+            thread::sleep(Duration::from_millis(10));
         }
         Ok(())
     }
@@ -448,9 +496,16 @@ impl Workshop {
         model: Model,
         limits: Limits,
     ) -> Result<()> {
-        let room = self.room(id)?;
+        let mut room = self.room(id)?;
         self.tools_for_talks()?;
         self.attached(&context)?;
+        if !room.is_busy.load(Ordering::Acquire)
+            && !lock(&self.seats).contains_key(&room.seat.id)
+            && lock(&room.talk).part.is_none()
+        {
+            let talk = lock(&room.talk).clone();
+            room = self.open_room(talk, None)?;
+        }
         {
             let mut talk = lock(&room.talk);
             if !text.trim().is_empty() {
@@ -474,8 +529,8 @@ impl Workshop {
             self.changed();
             return Ok(());
         }
-        if lock(&room.seat.state).stopped.is_some() {
-            room.seat.stop.store(false, Ordering::Relaxed);
+        if lock(&room.seat.state).stopped.is_some() || room.seat.stop.load(Ordering::Acquire) {
+            room.seat.stop.store(false, Ordering::SeqCst);
             let mut state = lock(&room.seat.state);
             state.stopped = None;
             state.guard = super::workshop::Guard::default();
@@ -498,7 +553,9 @@ impl Workshop {
             }
             workshop.keep_talk(&room);
             room.is_busy.store(false, Ordering::Release);
-            if lock(&room.seat.state).stopped.is_none() {
+            if lock(&room.seat.state).stopped.is_none()
+                && lock(&workshop.seats).contains_key(&room.seat.id)
+            {
                 workshop.show_seat(&room.seat, Mood::Waiting, "");
             }
             workshop.stream(&room, json!({ "is": "end" }));
@@ -684,12 +741,12 @@ impl Workshop {
         let seat = &room.seat;
         let mut results: Vec<Part> = Vec::new();
         loop {
-            while room.is_paused.load(Ordering::Relaxed) {
+            while room.is_paused.load(Ordering::Acquire) {
                 self.show_seat(seat, Mood::Paused, "");
-                if seat.stop.load(Ordering::Relaxed) {
+                if seat.stop.load(Ordering::Acquire) {
                     break;
                 }
-                thread::sleep(Duration::from_millis(100));
+                thread::sleep(Duration::from_millis(25));
             }
             // What tools gave, and what the user said meanwhile, is one turn.
             for (text, context) in std::mem::take(&mut *lock(&room.waiting)) {
@@ -838,11 +895,19 @@ impl Workshop {
                 End::Done => {}
                 End::Tools => {
                     for (id, name, args) in calls {
+                        if seat.stop.load(Ordering::Acquire) {
+                            results.push(Part::Result {
+                                id: id.clone(),
+                                text: "Stopped by its owner.".to_owned(),
+                                is_error: true,
+                            });
+                            continue;
+                        }
                         results.push(self.use_tool(room, &tools.servers, id, name, args));
                     }
                 }
             }
-            if last_input > model.room() * 8 / 10 {
+            if !seat.stop.load(Ordering::Acquire) && last_input > model.room() * 8 / 10 {
                 self.sum_up(room, &tools, &model, &mut results)?;
             }
         }
@@ -942,7 +1007,7 @@ impl Workshop {
             None,
         )?;
         debug_assert!(!matches!(decision, Decision::No { .. }));
-        let result = servers.call(name, args);
+        let result = servers.call(name, args, &seat.stop);
         self.write_log(
             &seat.name,
             name,

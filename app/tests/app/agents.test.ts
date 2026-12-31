@@ -116,6 +116,8 @@ describe("agents and models", { concurrent: true, timeout: 90_000 }, () => {
     const { app, root, model } = await alone({ "src/sum.ts": "export const sum = 1;\n" }, [
       { text: "It is **one**.", pauseMs: 20 },
       { text: "word ".repeat(400), pauseMs: 20 },
+      { text: "again ".repeat(400), pauseMs: 20 },
+      { text: "Resumed successfully." },
     ]);
     await open(app, join(root, "src/sum.ts"));
     await run(app, "workbench.action.chat.open");
@@ -133,9 +135,20 @@ describe("agents and models", { concurrent: true, timeout: 90_000 }, () => {
     await field.fill("Tell me more");
     await field.press("Enter");
     await until(async () => (await state(app)).chat.arriving.length > 50, true);
-    await chat.getByRole("button", { name: "Stop", exact: true }).click();
+    await chat.getByRole("button", { name: "Force Stop", exact: true }).click();
     await until(async () => (await state(app)).chat.talk?.isBusy, false);
     await until(() => model.cancelled, 1);
+
+    await field.fill("Try again");
+    await field.press("Enter");
+    await until(async () => (await state(app)).chat.arriving.length > 50, true);
+    await run(app, "marrow.agents.stopAll");
+    await until(() => model.cancelled, 2);
+    await until(async () => (await state(app)).chat.talk?.isBusy, false);
+
+    await field.fill("Continue");
+    await field.press("Enter");
+    await chat.getByText("Resumed successfully.").waitFor();
     expect(app.problems).toEqual([]);
     await app.close();
   });

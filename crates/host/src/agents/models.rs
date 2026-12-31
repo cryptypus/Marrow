@@ -186,15 +186,19 @@ pub fn is_stopped(error: &Error) -> bool {
 }
 
 /// Gives up on something as soon as `stop` is set, which also ends its connection.
-async fn unless_stopped<T>(stop: &AtomicBool, work: impl Future<Output = Result<T>>) -> Result<T> {
+pub(super) async fn unless_stopped<T>(
+    stop: &AtomicBool,
+    work: impl Future<Output = Result<T>>,
+) -> Result<T> {
     let mut work = std::pin::pin!(work);
     loop {
-        if stop.load(Ordering::Relaxed) {
+        if stop.load(Ordering::Acquire) {
             return Err(Error::unknown(STOPPED));
         }
         tokio::select! {
+            biased;
             result = &mut work => return result,
-            () = tokio::time::sleep(Duration::from_millis(30)) => {}
+            () = tokio::time::sleep(Duration::from_millis(20)) => {}
         }
     }
 }
@@ -222,6 +226,9 @@ pub async fn ask(
     stop: &AtomicBool,
     heard: &(dyn Fn(Piece) + Sync),
 ) -> Result<Reply> {
+    if stop.load(Ordering::Acquire) {
+        return Err(Error::unknown(STOPPED));
+    }
     let key = keys.read(&model.key_name())?;
     let work = async {
         match model.provider {

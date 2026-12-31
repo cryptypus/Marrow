@@ -151,17 +151,17 @@ pub fn run(
             drop(open);
         });
     }
-    let mut is_timed_out = false;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break Some(status);
-        }
-        is_timed_out = began.elapsed() > limit;
-        if is_timed_out || stop.load(Ordering::Relaxed) {
+    let (status, is_timed_out) = loop {
+        let is_stopped = stop.load(Ordering::Acquire);
+        let is_timed_out = !is_stopped && began.elapsed() > limit;
+        if is_timed_out || is_stopped {
             family.end();
             child.kill().ok();
             child.wait().ok();
-            break None;
+            break (None, is_timed_out);
+        }
+        if let Some(status) = child.try_wait()? {
+            break ((!stop.load(Ordering::Acquire)).then_some(status), false);
         }
         thread::sleep(Duration::from_millis(if began.elapsed().as_secs() < 2 {
             10
@@ -172,7 +172,12 @@ pub fn run(
     // The last output may still be on its way. Something left running in the background could keep
     // the pipe open for ever, so not for long.
     let ended = Instant::now();
-    while Arc::strong_count(&open) > 1 && ended.elapsed() < Duration::from_secs(1) {
+    let drain = if stop.load(Ordering::Acquire) {
+        Duration::from_millis(50)
+    } else {
+        Duration::from_secs(1)
+    };
+    while Arc::strong_count(&open) > 1 && ended.elapsed() < drain {
         thread::sleep(Duration::from_millis(5));
     }
     let output = lock(&kept).text();

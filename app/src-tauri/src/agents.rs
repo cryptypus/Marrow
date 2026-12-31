@@ -344,7 +344,11 @@ pub fn agents_control(
 ) -> Result<()> {
     let workshop = all.of(&window)?;
     match what.as_str() {
-        "stop" => workshop.stop(&agent, "Stopped by its owner"),
+        "stop" => {
+            workshop.stop(&agent, "Stopped by its owner")?;
+            workshop.wait_talk_idle(&agent);
+            Ok(())
+        }
         "continue" => workshop.go_on(&agent),
         "dismiss" => workshop.dismiss(&agent),
         _ => Err(Error::unknown("Unknown request")),
@@ -353,6 +357,12 @@ pub fn agents_control(
 
 #[tauri::command(async)]
 pub fn agents_stop_all(window: WebviewWindow, all: All<'_>) -> Result<()> {
+    for ((_, _), stop) in lock(&all.quick)
+        .iter()
+        .filter(|((asked, _), _)| asked == window.label())
+    {
+        stop.store(true, Ordering::SeqCst);
+    }
     all.of(&window)?.stop_all();
     Ok(())
 }

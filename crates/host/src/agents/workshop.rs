@@ -914,21 +914,52 @@ impl Workshop {
         self.act_quietly(Some(&seat.id), act);
     }
 
-    pub fn stop(&self, id: &str, why: &str) -> Result<()> {
-        let seat = self.seat(id)?;
-        seat.stop.store(true, Ordering::Relaxed);
+    /// Stops an agent directly, ending its questions, waiting turns, and running commands.
+    pub(super) fn stop_seat(&self, seat: &Seat, why: &str) {
+        seat.stop.store(true, Ordering::SeqCst);
         lock(&seat.state).stopped = Some(why.to_owned());
         // Whoever waits for an answer gets none.
-        lock(&self.questions).retain(|(question, _)| question.agent != id);
+        lock(&self.questions).retain(|(question, _)| question.agent != seat.id);
+        self.clear_talk_for_seat(&seat.id);
+        self.stop_team_for_seat(&seat.id);
+        seat.families.end();
         self.write_log(&seat.name, "stopped", why, "");
-        self.show_seat(&seat, Mood::Stopped, why);
+        let is_seated = lock(&self.seats).contains_key(&seat.id);
+        if is_seated {
+            self.show_seat(seat, Mood::Stopped, why);
+        }
+        self.changed();
+    }
+
+    pub fn stop(&self, id: &str, why: &str) -> Result<()> {
+        let seat = lock(&self.seats).get(id).cloned();
+        if let Some(seat) = seat {
+            self.stop_seat(&seat, why);
+            return Ok(());
+        }
+        let seat = self.talk_seat(id);
+        if let Some(seat) = seat {
+            self.stop_seat(&seat, why);
+            return Ok(());
+        }
+        // A stale or already-dismissed agent of this device may still be on the board.
+        lock(&self.questions).retain(|(question, _)| question.agent != id);
+        let sender = self.sender();
+        let is_ours_on_board = self.with_board(|board| {
+            board
+                .agent(id)
+                .is_some_and(|agent| agent.device == sender.device && agent.mood != Mood::Gone)
+        });
+        if is_ours_on_board {
+            self.act_quietly(Some(id), Act::Leave);
+        }
         self.changed();
         Ok(())
     }
 
     pub fn go_on(&self, id: &str) -> Result<()> {
         let seat = self.seat(id)?;
-        seat.stop.store(false, Ordering::Relaxed);
+        seat.stop.store(false, Ordering::SeqCst);
         let mut state = lock(&seat.state);
         state.stopped = None;
         state.guard = Guard::default();
@@ -942,9 +973,14 @@ impl Workshop {
 
     pub fn stop_all(&self) {
         self.stop_all_teams();
-        let ids: Vec<String> = lock(&self.seats).keys().cloned().collect();
-        for id in ids {
-            self.stop(&id, "Stopped by its owner").ok();
+        let mut seats: Vec<Arc<Seat>> = lock(&self.seats).values().cloned().collect();
+        for seat in self.all_talk_seats() {
+            if !seats.iter().any(|known| Arc::ptr_eq(known, &seat)) {
+                seats.push(seat);
+            }
+        }
+        for seat in &seats {
+            self.stop_seat(seat, "Stopped by its owner");
         }
         self.end_commands(Families::end);
     }

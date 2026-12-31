@@ -60,10 +60,6 @@ import {
 /** Who works here, what they need, what they do, and what they have done. */
 export function AgentsView({ tools }: ViewProps) {
   const view = useAgents((state) => state.view);
-  const isRunning = view?.seats.some(
-    ({ id, stopped }) =>
-      stopped === null && view.agents.some((agent) => agent.id === id && isThere(agent)),
-  );
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
       {tools &&
@@ -71,10 +67,10 @@ export function AgentsView({ tools }: ViewProps) {
           <>
             <IconButton label="New agent" icon={Plus} command="marrow.agents.new" />
             <IconButton
-              label="Stop all my agents"
+              label="Force Stop All My Agents"
               icon={OctagonX}
               command="marrow.agents.stopAll"
-              disabled={!isRunning}
+              disabled={!view}
             />
             <IconButton label="Models and set-up" icon={Settings2} command="marrow.ai.setUp" />
           </>,
@@ -352,7 +348,7 @@ function Row({ agent }: { agent: AgentInfo }) {
           {seat &&
             (seat.stopped === null ? (
               <IconButton
-                label={`Stop ${agent.name}`}
+                label={`Force Stop ${agent.name}`}
                 icon={Square}
                 size={12}
                 onClick={() => stopAgent(agent.id)}

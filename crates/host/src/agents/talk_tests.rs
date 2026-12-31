@@ -686,3 +686,92 @@ fn a_request_from_inside_a_runtime_can_wait() {
     let (names, text) = outer.block_on(work).unwrap();
     assert_eq!((names, text.as_str()), (vec!["fake-1".to_owned()], "yes"));
 }
+
+#[test]
+fn stopping_a_talk_works_directly_even_after_its_seat_was_dismissed() {
+    let desk = desk(&[], false);
+    let fake = FakeModel::new([
+        Say::Text("Ready."),
+        Say::Slowly("a b c d e f g h i j k l m n o p ", 200),
+        Say::Slowly("a b c d e f g h i j k l m n o p ", 200),
+        Say::Text("Back again."),
+    ]);
+    let id = desk.begin(Way::Agent, &fake, Provider::Openai, "Hello");
+    let first = desk.finish(&id);
+    desk.shop.dismiss(&first.agent).unwrap();
+    assert!(desk.shop.view().seats.is_empty());
+
+    // Continuing after dismissal gives the talk a fresh seat and can be stopped directly.
+    desk.say(&id, &fake, Provider::Openai, "Keep going");
+    wait("the model is answering", || fake.heard().len() == 2);
+    let agent = desk.shop.talk(&id).unwrap().agent;
+    assert!(!desk.shop.view().seats.is_empty());
+    // Even if the seat vanishes from `seats` mid-turn, stopping still works directly.
+    desk.shop.seats.lock().unwrap().remove(&agent);
+    desk.shop.stop_talk(&id).unwrap();
+    let stopped = desk.shop.talk(&id).unwrap();
+    assert!(!stopped.is_busy);
+    assert!(texts(&stopped).last().unwrap().contains("Stopped"));
+
+    // Stopping by missing agent id never fails with "not here any more".
+    desk.shop.stop(&agent, "Stopped by its owner").unwrap();
+    desk.shop
+        .stop("no-such-agent", "Stopped by its owner")
+        .unwrap();
+
+    // Calling stop on a busy seat removed from `seats` via `workshop.stop` also force-stops it.
+    desk.say(&id, &fake, Provider::Openai, "Once more");
+    wait("the model is answering again", || fake.heard().len() == 3);
+    let agent = desk.shop.talk(&id).unwrap().agent;
+    desk.shop.seats.lock().unwrap().remove(&agent);
+    desk.shop.stop(&agent, "Stopped by its owner").unwrap();
+    desk.shop.wait_talk_idle(&agent);
+    assert!(!desk.shop.talk(&id).unwrap().is_busy);
+
+    desk.say(&id, &fake, Provider::Openai, "Final");
+    assert_eq!(
+        texts(&desk.finish(&id)).last().unwrap(),
+        "text: Back again."
+    );
+}
+
+#[test]
+fn stopping_mid_tool_skips_remaining_tools_and_keeps_the_talk_usable() {
+    let desk = desk(&[("a.txt", "one\n")], false);
+    let fake = FakeModel::new([
+        Say::Many(vec![
+            Say::Call("wait", json!({ "seconds": 30 })),
+            Say::Call("edit", made("b.txt", "should not exist\n")),
+        ]),
+        Say::Text("Recovered."),
+    ]);
+    let id = desk.begin(Way::Agent, &fake, Provider::Openai, "Wait and edit");
+    wait("it is waiting in the tool", || {
+        desk.shop
+            .talk(&id)
+            .unwrap()
+            .items
+            .unwrap()
+            .iter()
+            .any(|item| matches!(item, Item::Tool { outcome: None, .. }))
+    });
+    let began = std::time::Instant::now();
+    desk.shop.stop_talk(&id).unwrap();
+    assert!(began.elapsed() < Duration::from_secs(1));
+    let view = desk.shop.talk(&id).unwrap();
+    assert!(!view.is_busy);
+    assert!(texts(&view).last().unwrap().contains("Stopped"));
+    // The second tool never ran.
+    let tools: Vec<_> = view
+        .items
+        .unwrap()
+        .into_iter()
+        .filter(|item| matches!(item, Item::Tool { .. }))
+        .collect();
+    assert_eq!(tools.len(), 1, "{tools:?}");
+    assert!(!desk.shop.root.join("b.txt").exists());
+
+    // The conversation remains well-formed for the next turn.
+    desk.say(&id, &fake, Provider::Openai, "Continue");
+    assert_eq!(texts(&desk.finish(&id)).last().unwrap(), "text: Recovered.");
+}

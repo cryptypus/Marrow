@@ -250,7 +250,7 @@ export function definePeopleMenus() {
     [
       {
         command: "marrow.agent.stop",
-        label: "Stop",
+        label: "Force Stop",
         when: ({ id }) => seatOf(id)?.stopped === null,
         run: ({ id }) => stopAgent(id),
       },

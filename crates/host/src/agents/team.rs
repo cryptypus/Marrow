@@ -352,13 +352,33 @@ impl Workshop {
         let team = lock(&self.teams.running)
             .iter()
             .find(|team| lock(&team.run).id == id)
-            .cloned()
-            .ok_or_else(|| Error::unknown("This team is not at work"))?;
-        team.stop.store(true, Ordering::Relaxed);
-        for talk in lock(&team.talks).iter() {
-            self.stop_talk(talk).ok();
-        }
+            .cloned();
+        let Some(team) = team else {
+            return Ok(());
+        };
+        self.stop_running_team(&team);
+        self.stop_seat(&team.seat, "Stopped by its owner");
         Ok(())
+    }
+
+    pub(super) fn stop_team_for_seat(&self, seat_id: &str) {
+        let team = lock(&self.teams.running)
+            .iter()
+            .find(|team| team.seat.id == seat_id)
+            .cloned();
+        if let Some(team) = team
+            && !team.stop.swap(true, Ordering::SeqCst)
+        {
+            self.stop_running_team(&team);
+        }
+    }
+
+    fn stop_running_team(&self, team: &Team) {
+        team.stop.store(true, Ordering::SeqCst);
+        let talks = lock(&team.talks).clone();
+        for talk in talks {
+            self.stop_talk(&talk).ok();
+        }
     }
 
     pub(super) fn team_is_at_work(&self) -> bool {
@@ -368,8 +388,9 @@ impl Workshop {
     }
 
     pub(super) fn stop_all_teams(&self) {
-        for team in lock(&self.teams.running).iter() {
-            team.stop.store(true, Ordering::Relaxed);
+        let teams = lock(&self.teams.running).clone();
+        for team in teams {
+            team.stop.store(true, Ordering::SeqCst);
         }
     }
 

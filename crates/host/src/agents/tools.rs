@@ -4,7 +4,11 @@ use std::{
     collections::{BTreeMap, hash_map::DefaultHasher},
     fmt::Write as _,
     hash::{Hash, Hasher},
-    sync::{Arc, atomic::AtomicBool, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -527,7 +531,11 @@ impl Workshop {
         let Some(known) = TOOLS.iter().find(|known| known.name == tool) else {
             return Err(format!("There is no tool {tool}"));
         };
-        if let Some(why) = lock(&seat.state).stopped.clone() {
+        if seat.stop.load(Ordering::Acquire) || lock(&seat.state).stopped.is_some() {
+            let why = lock(&seat.state)
+                .stopped
+                .clone()
+                .unwrap_or_else(|| "Stopped by its owner".to_owned());
             return Err(format!(
                 "You were stopped: {why}. Do nothing more. End your turn and tell your user."
             ));
@@ -1468,6 +1476,9 @@ impl Workshop {
         limit: Duration,
     ) -> Result<(command::Outcome, Vec<String>, Vec<String>), String> {
         let _turn = lock(&seat.running);
+        if seat.stop.load(Ordering::Acquire) {
+            return Err("You were stopped by your owner.".to_owned());
+        }
         self.show_seat(seat, Mood::Working, &format!("Running {line}"));
         let filter = self.filter();
         let source = self.source(seat);
@@ -1476,6 +1487,9 @@ impl Workshop {
             copy.fill(&*source, &filter).map_err(plain)?;
             copy.folder()
         };
+        if seat.stop.load(Ordering::Acquire) {
+            return Err("You were stopped by your owner.".to_owned());
+        }
         let sink = self.arc().map_err(plain)?;
         let id = seat.id.clone();
         let stop: &AtomicBool = &seat.stop;

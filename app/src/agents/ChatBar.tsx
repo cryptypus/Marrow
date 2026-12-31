@@ -393,10 +393,10 @@ function Composer() {
                 />
               )}
               <IconButton
-                label="Stop"
+                label="Force Stop"
                 icon={Square}
                 size={12}
-                onClick={() => run(() => controlTalk("stop"))}
+                command="marrow.agents.forceStopChat"
               />
             </>
           )}

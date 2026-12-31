@@ -240,7 +240,12 @@ export function registerAgentCommands(showView: (view: "agents") => void) {
       },
     },
     "marrow.agents.newTask": { title: "New Task…", enabled: isOn, run: newTask },
-    "marrow.agents.stopAll": { title: "Stop All My Agents", enabled: isOn, run: stopAllAgents },
+    "marrow.agents.stopAll": { title: "Force Stop All My Agents", enabled: isOn, run: stopAllAgents },
+    "marrow.agents.forceStopChat": {
+      title: "Force Stop the Current Chat",
+      enabled: () => useChat.getState().talk?.isBusy === true,
+      run: () => controlTalk("stop"),
+    },
     "marrow.agents.follow": {
       title: "Follow an Agent…",
       enabled: () =>

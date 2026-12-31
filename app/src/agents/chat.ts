@@ -74,7 +74,11 @@ export async function showTalk(id: string) {
   const { talk: before } = useChat.getState();
   const isMore = before?.id !== id || (talk.items?.length ?? 0) !== (before.items?.length ?? 0);
   // What arrived is part of the items now.
-  useChat.setState({ talk, way: talk.way, ...(isMore ? { arriving: "", output: "" } : {}) });
+  useChat.setState({
+    talk,
+    way: talk.way,
+    ...(isMore || !talk.isBusy ? { arriving: "", output: "" } : {}),
+  });
 }
 
 export function newTalk(way: Way = useChat.getState().way) {
@@ -134,7 +138,8 @@ export async function controlTalk(what: "stop" | "pause" | "continue") {
   const { talk } = useChat.getState();
   if (!talk) return;
   await agentHost.controlTalk(talk.id, what);
-  await showTalk(talk.id);
+  if (wanted.id === talk.id) await showTalk(talk.id);
+  refreshAgents();
 }
 
 export async function deleteTalk(id: string) {

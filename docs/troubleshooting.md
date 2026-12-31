@@ -4,6 +4,12 @@ Common errors, why they happen, and how to resolve them.
 
 ---
 
+## AI keeps responding after an agent disappears
+
+Use **Force Stop** in the chat or run **Force Stop the Current Chat** from the command palette. Marrow cancels the active request directly through the conversation even if the agent has disappeared from the Agents view. You can send another message in the same chat.
+
+**Force Stop All My Agents** in the Agents toolbar also stops your other agents in this project, including their running commands. It remains available when the list is empty. It leaves edits already made in place.
+
 ## Startup & window issues
 
 ### Windows SmartScreen warns about an unrecognised app

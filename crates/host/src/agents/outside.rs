@@ -1,7 +1,11 @@
 //! Tools of other MCP servers, for Marrow's own agents. The user lists the servers; a project
 //! cannot. What they answer is information like any other.
 
-use std::{collections::BTreeMap, sync::Mutex, time::Duration};
+use std::{
+    collections::BTreeMap,
+    sync::{Mutex, atomic::AtomicBool},
+    time::Duration,
+};
 
 use rmcp::{
     RoleClient, ServiceExt,
@@ -16,7 +20,7 @@ use rmcp::{
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::models::{Offered, wait};
+use super::models::{Offered, unless_stopped, wait};
 use crate::{Error, Result, live::net::lock, process};
 
 /// As other programs write it: a command to start, or an address.
@@ -185,7 +189,12 @@ impl Servers {
             .collect()
     }
 
-    pub fn call(&self, name: &str, args: &Value) -> std::result::Result<String, String> {
+    pub fn call(
+        &self,
+        name: &str,
+        args: &Value,
+        stop: &AtomicBool,
+    ) -> std::result::Result<String, String> {
         let (peer, tool) = lock(&self.known)
             .iter()
             .filter_map(|(server, known)| Some((server, known.state.as_ref().ok()?)))
@@ -198,10 +207,14 @@ impl Servers {
             .ok_or_else(|| format!("There is no tool {name}"))?;
         let mut params = CallToolRequestParams::new(tool);
         params.arguments = args.as_object().cloned();
-        let result = wait(async { tokio::time::timeout(CALL, peer.call_tool(params)).await })
-            .map_err(|error| error.message)?
-            .map_err(|_| "The server did not answer in 5 minutes".to_owned())?
-            .map_err(|error| error.to_string())?;
+        let result = wait(unless_stopped(stop, async {
+            tokio::time::timeout(CALL, peer.call_tool(params))
+                .await
+                .map_err(|_| Error::unknown("The server did not answer in 5 minutes"))?
+                .map_err(Error::unknown)
+        }))
+        .map_err(|error| error.message)?
+        .map_err(|error| error.message)?;
         let mut text = String::new();
         for block in &result.content {
             match block {
