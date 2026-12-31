@@ -237,15 +237,12 @@ mod tests {
     use super::*;
 
     fn start() -> (Terminal, mpsc::Receiver<TerminalEvent>) {
-        let shell = crate::shells::all().pop().unwrap();
-        let shell = if cfg!(windows) {
-            "cmd".to_owned()
-        } else {
-            shell.path
-        };
+        // Use a known shell whose syntax matches the test commands, rather than whichever shell
+        // happens to be listed last in `/etc/shells` (such as `pwsh` on Linux CI runners).
+        let shell = if cfg!(windows) { "cmd" } else { "/bin/sh" };
         let (send, receive) = mpsc::channel();
         let launch = Launch {
-            program: shell,
+            program: shell.to_owned(),
             cwd: std::env::temp_dir(),
             cols: 80,
             rows: 24,
