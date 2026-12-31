@@ -303,10 +303,7 @@ impl Drop for Families {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::{
-        net::{Ipv4Addr, TcpListener, TcpStream},
-        path::PathBuf,
-    };
+    use std::net::{Ipv4Addr, TcpListener, TcpStream};
 
     use super::*;
 
@@ -381,7 +378,8 @@ pub(crate) mod tests {
     #[cfg(windows)]
     #[test]
     fn a_program_with_windows_of_its_own_stays() {
-        let system = PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32");
+        let system =
+            std::path::PathBuf::from(std::env::var("SystemRoot").unwrap()).join("System32");
         assert!(has_windows(&system.join("wscript.exe")));
         assert!(!has_windows(&system.join("cmd.exe")));
 

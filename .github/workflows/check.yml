@@ -5,10 +5,21 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish a GitHub Release after all checks pass"
+        required: false
+        default: true
+        type: boolean
+      tag:
+        description: "Release tag (defaults to v<version> from Cargo.toml)"
+        required: false
+        type: string
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
   contents: read
@@ -58,6 +69,8 @@ jobs:
       - run: cargo test
       - run: pnpm tauri build
         working-directory: app
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
       - name: Use the built app
         if: runner.os == 'Windows'
         run: pnpm test:app
@@ -79,3 +92,59 @@ jobs:
             target/release/bundle/dmg/*.dmg
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
+
+  publish:
+    name: Publish Release
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download platform builds
+        uses: actions/download-artifact@v8
+        with:
+          pattern: Marrow-*
+          path: release-artifacts
+          merge-multiple: true
+      - name: Collect installers and checksums
+        run: |
+          mkdir -p release-files
+          find release-artifacts -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} release-files/ \;
+          for ext in exe dmg deb AppImage; do
+            if ! compgen -G "release-files/*.${ext}" >/dev/null; then
+              echo "Missing expected *.${ext} release package" >&2
+              exit 1
+            fi
+          done
+          ls -lh release-files
+          (cd release-files && sha256sum * > SHA256SUMS.txt)
+          cat release-files/SHA256SUMS.txt
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          elif [[ -n "$INPUT_TAG" ]]; then
+            TAG="$INPUT_TAG"
+          else
+            VERSION="$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+            TAG="v${VERSION}"
+          fi
+
+          if [[ ! "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
+            echo "Invalid release tag: $TAG" >&2
+            exit 1
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --clobber
+          else
+            gh release create "$TAG" release-files/* \
+              --target "$GITHUB_SHA" \
+              --title "Marrow $TAG" \
+              --generate-notes
+          fi
