@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="design/banner.png" alt="Marrow (noun) — The soft core inside a bone." width="100%" />
+<img src="design/banner.png" alt="Marrow (noun). The soft core inside a bone." width="100%" />
 
 <br />
 <br />
@@ -9,7 +9,7 @@
 
 # Marrow
 
-**A local-first desktop IDE built for collaboration between humans and AI agents; written in Rust and TypeScript.**
+**A local desktop IDE for working with teammates and AI agents, built in Rust and TypeScript.**
 
 ![Version](https://img.shields.io/badge/VERSION-0.1.0-ff5b45?style=for-the-badge&labelColor=2b313a)
 ![Platform](https://img.shields.io/badge/PLATFORM-WINDOWS%20%E2%80%A2%20MACOS%20%E2%80%A2%20LINUX-2563eb?style=for-the-badge&labelColor=2b313a)
@@ -22,7 +22,7 @@
 ![Monaco](https://img.shields.io/badge/Monaco-0.58-8c1f2d?style=flat-square&labelColor=1c2026)
 ![xterm.js](https://img.shields.io/badge/xterm.js-6-64748b?style=flat-square&labelColor=1c2026)
 
-[Install](#install) • [Screenshots](#screenshots) • [Features](#features) • [Performance](#performance) • [How it works](#how-it-works) • [Platforms & Limits](#platforms--limits) • [Build](#build-from-source) • [Privacy](#privacy) • [Docs](#docs)
+[Install](#install) • [Screenshots](#screenshots) • [Features](#features) • [Performance](#performance) • [How it works](#how-it-works) • [Limits](#limits) • [Build](#build-from-source) • [Privacy](#privacy) • [Docs](#docs)
 
 </div>
 
@@ -32,43 +32,35 @@
 
 Download from [Releases](https://github.com/cryptypus/Marrow/releases/latest) or [build from source](#build-from-source).
 
-| Platform | Package | Status |
+| Platform | File | Status |
 | --- | --- | --- |
 | Windows 11 (x64) | `Marrow_0.1.0_x64-setup.exe` | Tested |
-| macOS (Apple Silicon) | `.dmg` | Untested on hardware |
-| Linux (x64) | `.deb` / `.AppImage` | Untested on hardware |
+| macOS (arm64) | `.dmg` | Not tested on hardware |
+| Linux (x64) | `.deb` / `.AppImage` | Not tested on hardware |
 
-The Windows installer installs for the current user and optionally adds **Open with Marrow** / **Open in Marrow** to File Explorer's right-click menu. Because the installer is not code-signed, Windows SmartScreen may show a warning.
-
-<details>
-<summary><strong>Command-line usage</strong></summary>
-
-```powershell
-# Open a folder or jump straight to a file, line, and column
-marrow path/to/project
-marrow src/main.rs:42:10
-
-# Start with an isolated data folder (leaves your settings untouched)
-marrow --data-dir ./sandbox-profile path/to/project
-
-# Print CLI help or version without opening a window
-marrow --help
-marrow --version
-
-# Run the MCP bridge for external coding agents (Claude Code, Codex, Cursor, Antigravity)
-marrow mcp
-```
-
-</details>
+The Windows installer installs per user and can add **Open with Marrow** / **Open in Marrow** to File Explorer's right-click menu for files and folders. It is not signed yet, so Windows may show a warning.
 
 <details>
-<summary><strong>Verify a download</strong></summary>
+<summary><strong>Verify the download</strong></summary>
 
 ```powershell
 Get-FileHash .\Marrow_0.1.0_x64-setup.exe -Algorithm SHA256
 ```
 
-Compare the hash with the release checksums.
+Compare the output with `SHA256SUMS.txt`.
+
+</details>
+
+<details>
+<summary><strong>Command line</strong></summary>
+
+```powershell
+marrow path/to/project              # open a folder
+marrow src/main.rs:42:10            # open a file at line and column
+marrow --data-dir ./profile         # run with a separate settings folder
+marrow mcp                          # MCP bridge for external agents
+marrow --help                       # help without opening a window
+```
 
 </details>
 
@@ -77,39 +69,39 @@ Compare the hash with the release checksums.
 ## Screenshots
 
 <p align="center">
-  <img src="design/screenshots/editor-dark.png" alt="Marrow editor in Ayu Dark with file explorer, Rust syntax highlighting, minimap, Git gutter marks, and integrated terminal running cargo" width="100%" />
+  <img src="design/screenshots/editor-dark.png" alt="Marrow editor in Ayu Dark with Explorer, Rust code, Git gutter marks, and integrated terminal" width="100%" />
 </p>
-<p align="center"><strong>Editor &amp; Integrated Terminal (Ayu Dark)</strong></p>
+<p align="center"><strong>Editor &amp; terminal (Ayu Dark)</strong></p>
 
 <table>
   <tr>
     <td width="50%">
-      <img src="design/screenshots/git-diff.png" alt="Source Control sidebar with modified files, commit history, and side-by-side Monaco diff editor" width="100%" />
-      <p align="center"><strong>Source Control &amp; Diff</strong></p>
+      <img src="design/screenshots/git-diff.png" alt="Source Control sidebar with modified files, commits, and side-by-side diff" width="100%" />
+      <p align="center"><strong>Source control &amp; diff</strong></p>
     </td>
     <td width="50%">
-      <img src="design/screenshots/search-mirage.png" alt="Project-wide search with split editors and live rust-analyzer inlay hints in Ayu Mirage theme" width="100%" />
-      <p align="center"><strong>Search &amp; Split View (Ayu Mirage)</strong></p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <img src="design/screenshots/agents-ai.png" alt="Optional Agents board, Models and Set-Up page with keychain storage, project index, memory, roles, and Chat/Everyone sidebar" width="100%" />
-      <p align="center"><strong>Optional Agents, Models &amp; Group Chat</strong></p>
-    </td>
-    <td width="50%">
-      <img src="design/screenshot.png" alt="Ayu Light theme showing a Rust project with live rust-analyzer diagnostics in the Problems panel" width="100%" />
-      <p align="center"><strong>Diagnostics &amp; Light Theme (Ayu Light)</strong></p>
+      <img src="design/screenshots/search-mirage.png" alt="Search in files with split editors and rust-analyzer inlay hints in Ayu Mirage" width="100%" />
+      <p align="center"><strong>Search &amp; splits (Ayu Mirage)</strong></p>
     </td>
   </tr>
   <tr>
     <td width="50%">
-      <img src="design/screenshots/markdown-preview.png" alt="Markdown file edited alongside its live sanitized preview" width="100%" />
-      <p align="center"><strong>Markdown Live Preview</strong></p>
+      <img src="design/screenshots/agents-ai.png" alt="Agents sidebar, model setup, project index, roles, and group chat panel" width="100%" />
+      <p align="center"><strong>Agents, models &amp; group chat</strong></p>
     </td>
     <td width="50%">
-      <img src="design/screenshots/settings.png" alt="Settings editor with theme switcher and per-element window layout toggles" width="100%" />
-      <p align="center"><strong>Settings &amp; Granular Layout</strong></p>
+      <img src="design/screenshot.png" alt="Ayu Light theme with rust-analyzer error in the Problems panel" width="100%" />
+      <p align="center"><strong>Diagnostics &amp; light theme</strong></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="design/screenshots/markdown-preview.png" alt="Markdown file next to its live preview" width="100%" />
+      <p align="center"><strong>Markdown preview</strong></p>
+    </td>
+    <td width="50%">
+      <img src="design/screenshots/settings.png" alt="Settings page with theme selector and layout checkboxes" width="100%" />
+      <p align="center"><strong>Settings &amp; layout</strong></p>
     </td>
   </tr>
 </table>
@@ -118,39 +110,14 @@ Compare the hash with the release checksums.
 
 ## Features
 
-Marrow is designed around **one shared workspace where teammates and AI agents collaborate directly** — without cloud accounts, relays, or model lock-in.
-
-### Human Collaboration (Live Projects over Tailscale)
-- **One-click live hosting** — share the open project across your [Tailscale](https://tailscale.com) network with zero port-forwarding, choosing who can see or join, with optional background hosting in the system tray
-- **Real-time co-editing** — CRDT-backed text sync (`Yjs`), live typing cursors, mouse pointers, selections, follow mode, per-user undo, conflict history with side-by-side resolution, and custom user profiles
-- **Shared terminals** — share any terminal read-only by default, with explicit per-person typing approval and command attribution
-
-### AI & Multi-Agent Collaboration *(opt-in via `ai.enabled`)*
-- **Shared human + agent workspace over MCP** — connect Claude Code, Codex, Cursor, Antigravity, or any MCP client via `marrow mcp` to a shared project board with tasks, one-agent-per-file locks, group chat (`Everyone`) with `@mentions`, and isolated working copies handed over for human review
-- **Bring your own models** — works with Anthropic Claude, OpenAI, OpenRouter, and local servers (Ollama, LM Studio, `llama.cpp`); API keys live exclusively in your OS keychain and never leave Rust
-- **Editor & project intelligence** — inline **Edit with AI** (`Ctrl+I`), ghost-text completions, context-aware right-click AI actions (**Fix with AI**, explain, commit messages, summaries), local project index, user-approved project memory, multi-agent roles & teams, and code review
-- **Zero footprint until enabled** — starts with `ai.enabled` off so nothing shows, runs, or touches the network unless you turn it on
-
-### Editor, Languages & Viewers
-- **Familiar layout & editing** — tabs, splits, minimap, breadcrumbs, multiple cursors, find & replace, command palette, file finder (`Ctrl+P`), and crash-safe recovery for unsaved buffers
-- **Language servers (LSP)** — live diagnostics, completions, inlay hints, go-to-definition, rename, and formatting using your installed servers (`rust-analyzer`, TypeScript, Python, Go, C/C++, etc.), gated by folder trust
-- **Built-in file viewers** — images (including SVG preview), video, audio, password-aware PDFs, fonts, live Markdown preview, a paginated hex byte viewer for multi-gigabyte files, plus a side browser and standalone **Marrow Browser** window
-- **Integrated terminals** — `xterm.js` with WebGL rendering, tabs, splits, search, shell selection, and automatic cleanup of child processes when closed
-
-### Git, Debugging & Toolchains
-- **Source Control** — powered directly by your installed `git` (preserving hooks, credentials, and signing): Explorer badges, gutter change bars, inline side-by-side diffs, staging/discarding, commit history, branches, push/pull, and conflict markers
-- **Run & Debug (DAP)** — supports `lldb-dap` (Rust/C/C++), `debugpy` (Python), `js-debug` (JS/TS), and `dlv` (Go) with auto-detected targets or `.vscode/launch.json`, conditional/log breakpoints, stepping, variables, watch expressions, call stacks, and debug console
-- **Toolchain & compiler setup** — detects missing compilers, language servers, formatters, and debuggers and offers guided, explicit installation
-
-### Encrypted Backups
-- **Automatic snapshots** — content-addressed local snapshots taken on a schedule and automatically before risky transitions (such as joining a live project or restoring an older snapshot)
-- **Off-device destinations** — optionally replicate snapshots to a local folder/external drive, another of your own Tailscale devices, or an isolated Git remote
-- **Strong encryption** — off-device backups are encrypted with **XChaCha20-Poly1305** using a key derived via **Argon2id**, excluding secrets (`.env*`, private keys, certificates) by default, with single-file diff and restore
-
-### Customisation
-- **Themes** — Ayu Dark, Ayu Mirage, Ayu Light, High Contrast Dark, High Contrast Light, or follow OS theme
-- **Portable config** — JSONC `settings.json` and `keybindings.json` with shortcut presets for VS Code, JetBrains, and Sublime Text
-- **Hide anything** — right-click any bar or toggle individual UI elements under **Settings → Layout**
+- **Live collaboration over Tailscale**: host a project in one click with live cursors, pointers, follow mode, conflict history, user profiles, and shared terminals
+- **AI & coding agents** *(off until `ai.enabled` is turned on)*: connect Claude Code, Codex, Cursor, or Antigravity over `marrow mcp`, or use your own Claude, OpenAI, OpenRouter, or local models with keys kept in your OS keychain
+- **Shared agent board**: group chat for people and agents (`Everyone`), tasks, one-agent-per-file locks, isolated working copies, and diff review before accepting changes
+- **Editor & languages**: Monaco tabs, splits, minimap, multi-cursor, crash recovery, and LSP diagnostics, completions, inlay hints, and formatting
+- **Git & debugging**: Source Control over your installed `git`, side-by-side diffs, commit history, and DAP debugging (`lldb-dap`, `debugpy`, `js-debug`, `dlv`)
+- **Terminals & viewers**: `xterm.js` tabs and splits, Markdown live preview, images, PDF, audio/video, hex viewer for huge files, and a built-in browser
+- **Backups**: automatic local snapshots and optional off-device copies encrypted with XChaCha20-Poly1305 and Argon2id
+- **Customisation**: Ayu Dark, Mirage, Light, and High Contrast themes, `settings.json` / `keybindings.json`, shortcut presets, and hideable UI parts
 
 ---
 
@@ -168,23 +135,23 @@ Measured head-to-head on **Windows 11 Pro x64** (`Intel Core i5-14400F`, `16 GB 
 | Keystroke latency in `100.3 MB` log *(median / p95)* | `4.5 ms` / `6.2 ms` | `24.5 ms` / `363.5 ms` | **5.4× lower median** |
 | RAM with `100.3 MB` log open *(private working set)* | `524.4 MB` | `1,166.5 MB` | **2.2× less RAM** |
 
-Marrow's built-in project index also searches `20,000` files in `24 ms`.
+The built-in project index searches `20,000` files in `24 ms`.
 
 <details>
 <summary><strong>Methodology &amp; how to reproduce</strong></summary>
 
-Reproduce on Windows (after `pnpm tauri build`) from `app/`:
+Run on Windows (after `pnpm tauri build`) from `app/`:
 
 ```powershell
 node tests/app/measure-vs-vscode.mts
 ```
 
 - **Same workspace & files**: a 500-line Rust file (`small.rs`) and a `100.3 MB` / `2,600,000`-line log file (`large.log`).
-- **Clean isolated profiles**: Marrow runs with `--data-dir <temp>`; VS Code runs with `--user-data-dir <temp> --extensions-dir <empty> --disable-extensions --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --disable-updates`. Both are launched once beforehand to initialize their profile caches.
-- **Startup & open time**: wall-clock time from process spawn until the file's text is rendered in `.monaco-editor .view-lines` over Chrome DevTools Protocol.
-- **Keystroke latency**: 40 keystrokes spaced 30 ms apart, measured inside each page from `keydown` `event.timeStamp` to the post-paint frame (`requestAnimationFrame` → `setTimeout`).
-- **Memory**: sum of Windows **Private Working Set** (`Win32_PerfRawData_PerfProc_Process.WorkingSetPrivate`, matching Task Manager without double-counting shared DLLs) across the entire process tree after a 5-second settle period.
-- **Notes**: Marrow reuses the system WebView2 runtime on Windows rather than bundling Chromium, which accounts for most of the disk-footprint difference. Results vary with hardware, OS, and enabled extensions.
+- **Clean profiles**: Marrow runs with `--data-dir <temp>`; VS Code runs with `--user-data-dir <temp> --extensions-dir <empty> --disable-extensions --skip-welcome --skip-release-notes --disable-workspace-trust --disable-telemetry --disable-updates`. Both run once beforehand to warm profile caches.
+- **Startup & open time**: wall-clock time from process spawn until text renders in `.monaco-editor .view-lines` over CDP.
+- **Keystroke latency**: 40 keystrokes spaced 30 ms apart, measured from `keydown` `event.timeStamp` to the post-paint frame.
+- **Memory**: sum of Windows Private Working Set (`WorkingSetPrivate`) across the full process tree after a 5-second settle period.
+- **Notes**: Marrow uses the system WebView2 runtime instead of bundling Chromium, which explains most of the disk difference. Results vary by hardware, OS, and extensions.
 
 </details>
 
@@ -194,39 +161,36 @@ node tests/app/measure-vs-vscode.mts
 
 ```mermaid
 flowchart LR
-    UI["Frontend UI<br/>React • Monaco • xterm.js"] <-- Tauri IPC & Channels --> Shell["Tauri 2 Shell<br/>Windows • Tray • Menus"]
+    UI["UI<br/>React, Monaco, xterm.js"] <-- IPC & streams --> Shell["Tauri 2 shell"]
     Shell --> Host["marrow-host (Rust)"]
-    Host --> Local["Files • Search • Git<br/>LSP • DAP • PTY"]
-    Host --> Live["Tailscale Live Sync<br/>& Encrypted Backups"]
-    Host --> Workshop["Agent Workshop<br/>& Local Keychain"]
-    MCP["External Agents<br/>Claude Code • Codex • Cursor"] <-- stdio (marrow mcp) --> Workshop
+    Host --> Local["Files, search, Git,<br/>LSP, DAP, PTY"]
+    Host --> Live["Tailscale sync<br/>& backups"]
+    Host --> Workshop["Agent workshop<br/>& keychain"]
+    MCP["Claude Code, Codex,<br/>Cursor, Antigravity"] <-- stdio (marrow mcp) --> Workshop
 ```
 
-Heavy work — file watching, search, Git, language servers, debuggers, terminals, live sync, backups, and model calls — runs in Rust (`crates/host`) off the UI thread, keeping typing responsive without bundling Node or Chromium.
+File watching, search, Git, language servers, debuggers, terminals, live sync, backups, and model calls all run in Rust (`crates/host`) off the UI thread.
 
 ---
 
-## Platforms & Limits
+## Limits
 
-- **Windows 11 x64** is tested end-to-end (editor, terminals, Git, viewers, installer, automated UI & app tests).
-- **macOS (arm64)** and **Linux (x64)** builds are configured in `.github/workflows/check.yml`, but have not yet been tested on real macOS or Linux hardware.
-- **No extension marketplace** — VS Code extensions do not run; Git, viewers, LSP, DAP, collaboration, backups, and agents are built directly into Marrow.
-- **Real-world testing still in progress** — live collaboration has been verified across multiple local instances on a simulated network (not yet on a live tailnet), and built-in AI model flows have so far been verified against scripted model servers rather than live API keys.
-- **Current known limits**:
-  - Dropping files onto the window from the OS file manager is not supported yet.
-  - Debugged programs do not receive an interactive stdin terminal (run interactive programs in the integrated terminal).
-  - Agent commands run with your user permissions without an OS sandbox; unknown commands always prompt for approval first.
-  - Single-line files with millions of characters open as plain text to keep editing responsive.
+- Tested on Windows 11 x64. macOS and Linux builds are wired up in CI but not tested on real hardware yet.
+- VS Code extensions do not run.
+- Live projects have only been tested between local instances on a simulated network, and built-in AI models only against scripted test servers so far.
+- Dragging files onto the window from the OS file manager is not supported yet.
+- Debugged programs do not get an interactive stdin terminal.
+- Agent commands run with your user account without an OS sandbox; unknown commands ask first.
 
 ---
 
 ## Build from source
 
-Requires **Rust** (stable, 1.96+), **Node 24**, **pnpm**, and **Git**, plus platform build tools:
+Needs Rust (stable, 1.96+), Node 24, pnpm, and Git, plus:
 
-| System | Requirements |
+| System | Build tools |
 | --- | --- |
-| Windows | Visual Studio C++ Build Tools (WebView2 is included in Windows 11) |
+| Windows | Visual Studio C++ Build Tools |
 | macOS | `xcode-select --install` |
 | Linux (Debian / Ubuntu) | `build-essential curl file pkg-config libwebkit2gtk-4.1-dev libssl-dev libxdo-dev libayatana-appindicator3-dev librsvg2-dev` |
 
@@ -234,28 +198,20 @@ Requires **Rust** (stable, 1.96+), **Node 24**, **pnpm**, and **Git**, plus plat
 git clone https://github.com/cryptypus/Marrow.git
 cd Marrow/app
 pnpm install
-
-# Run in development mode (Vite on port 5193)
-pnpm tauri dev
-
-# Build release installer / bundle
-pnpm tauri build
+pnpm tauri dev      # run in dev mode
+pnpm tauri build    # build the installer
 ```
 
 <details>
-<summary><strong>Tests &amp; checks</strong></summary>
+<summary><strong>Tests</strong></summary>
 
 ```bash
-# Frontend checks and tests (from app/)
 cd app
-pnpm typecheck
-pnpm lint
-pnpm test           # unit tests
-pnpm test:look      # visual component checks in headless Edge
-pnpm test:real      # tests with locally installed debuggers
-pnpm test:app       # end-to-end tests against the built Windows app (after pnpm tauri build)
+pnpm typecheck && pnpm lint && pnpm test
+pnpm test:look      # visual tests in headless Edge
+pnpm test:real      # tests with installed debuggers
+pnpm test:app       # end-to-end tests on Windows (after pnpm tauri build)
 
-# Rust checks and tests (from repo root)
 cd ..
 cargo fmt --check
 cargo clippy --all-targets
@@ -268,21 +224,16 @@ cargo test
 
 ## Privacy
 
-Everything runs locally on your machine. Marrow has **no accounts**, **no telemetry**, and makes **no network connections** unless you explicitly trigger one (such as Git push/pull/clone, Tailscale live hosting/joining, off-device backups, Marrow Browser, or enabling AI with your own model provider).
-
-- AI features are **off by default** (`ai.enabled: false`).
-- API keys are stored in your operating system's keychain and are never exposed to the UI, logs, files, or agents.
-- Folder trust prevents untrusted repositories from automatically launching language servers, debuggers, or project-defined tools.
-- Live sessions and off-device backups exclude `.git`, build artifacts, and likely secret files (`.env*`, `*.pem`, `*.key`, credentials) by default.
+Everything runs locally on your machine. No accounts, no telemetry, and no network traffic unless you trigger it (Git, Tailscale, backups, browser, or AI). AI starts off by default, API keys stay in your OS keychain, and live shares/backups skip `.git` and secret files like `.env` by default.
 
 ---
 
 ## Docs
 
-[Collaboration & Agents](docs/collaboration.md) · [Architecture](docs/architecture.md) · [Threat model](docs/threat-model.md) · [Troubleshooting & Errors](docs/troubleshooting.md)
+[Collaboration & agents](docs/collaboration.md) · [Architecture](docs/architecture.md) · [Threat model](docs/threat-model.md) · [Troubleshooting](docs/troubleshooting.md)
 
 ---
 
 ## Acknowledgements
 
-Built with [Tauri](https://tauri.app), [Monaco Editor](https://github.com/microsoft/monaco-editor), [xterm.js](https://xtermjs.org), [React](https://react.dev), [Radix UI](https://www.radix-ui.com), [Yjs](https://yjs.dev), [PDF.js](https://mozilla.github.io/pdf.js/), [Lucide](https://lucide.dev), [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), [Lobe Icons](https://github.com/lobehub/lobe-icons), [JetBrains Mono](https://www.jetbrains.com/lp/mono/), [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/), and the [Ayu](https://github.com/ayu-theme/ayu-colors) color palette.
+Built with [Tauri](https://tauri.app), [Monaco Editor](https://github.com/microsoft/monaco-editor), [xterm.js](https://xtermjs.org), [React](https://react.dev), [Radix UI](https://www.radix-ui.com), [Yjs](https://yjs.dev), [PDF.js](https://mozilla.github.io/pdf.js/), [Lucide](https://lucide.dev), [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), [Lobe Icons](https://github.com/lobehub/lobe-icons), [JetBrains Mono](https://www.jetbrains.com/lp/mono/), [Atkinson Hyperlegible Next](https://www.brailleinstitute.org/freefont/), and the [Ayu](https://github.com/ayu-theme/ayu-colors) palette.
