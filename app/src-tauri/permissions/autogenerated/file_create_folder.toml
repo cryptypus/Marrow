@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-file-create-folder"
+description = "Enables the file_create_folder command without any pre-configured scope."
+commands.allow = ["file_create_folder"]
+
+[[permission]]
+identifier = "deny-file-create-folder"
+description = "Denies the file_create_folder command without any pre-configured scope."
+commands.deny = ["file_create_folder"]

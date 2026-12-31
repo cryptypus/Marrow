@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-absent"
+description = "Enables the live_absent command without any pre-configured scope."
+commands.allow = ["live_absent"]
+
+[[permission]]
+identifier = "deny-live-absent"
+description = "Denies the live_absent command without any pre-configured scope."
+commands.deny = ["live_absent"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-file-append"
+description = "Enables the file_append command without any pre-configured scope."
+commands.allow = ["file_append"]
+
+[[permission]]
+identifier = "deny-file-append"
+description = "Denies the file_append command without any pre-configured scope."
+commands.deny = ["file_append"]

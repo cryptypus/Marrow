@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-audience"
+description = "Enables the live_audience command without any pre-configured scope."
+commands.allow = ["live_audience"]
+
+[[permission]]
+identifier = "deny-live-audience"
+description = "Denies the live_audience command without any pre-configured scope."
+commands.deny = ["live_audience"]

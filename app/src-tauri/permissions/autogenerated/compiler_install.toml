@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-compiler-install"
+description = "Enables the compiler_install command without any pre-configured scope."
+commands.allow = ["compiler_install"]
+
+[[permission]]
+identifier = "deny-compiler-install"
+description = "Denies the compiler_install command without any pre-configured scope."
+commands.deny = ["compiler_install"]

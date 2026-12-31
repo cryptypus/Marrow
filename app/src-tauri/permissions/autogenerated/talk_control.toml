@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-talk-control"
+description = "Enables the talk_control command without any pre-configured scope."
+commands.allow = ["talk_control"]
+
+[[permission]]
+identifier = "deny-talk-control"
+description = "Denies the talk_control command without any pre-configured scope."
+commands.deny = ["talk_control"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-servers"
+description = "Enables the live_servers command without any pre-configured scope."
+commands.allow = ["live_servers"]
+
+[[permission]]
+identifier = "deny-live-servers"
+description = "Denies the live_servers command without any pre-configured scope."
+commands.deny = ["live_servers"]

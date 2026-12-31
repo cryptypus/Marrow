@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-standing"
+description = "Enables the agents_standing command without any pre-configured scope."
+commands.allow = ["agents_standing"]
+
+[[permission]]
+identifier = "deny-agents-standing"
+description = "Denies the agents_standing command without any pre-configured scope."
+commands.deny = ["agents_standing"]

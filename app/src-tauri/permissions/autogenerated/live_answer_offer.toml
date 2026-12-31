@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-answer-offer"
+description = "Enables the live_answer_offer command without any pre-configured scope."
+commands.allow = ["live_answer_offer"]
+
+[[permission]]
+identifier = "deny-live-answer-offer"
+description = "Denies the live_answer_offer command without any pre-configured scope."
+commands.deny = ["live_answer_offer"]

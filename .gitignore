@@ -1,0 +1,13 @@
+target/
+node_modules/
+dist/
+app/src-tauri/gen/
+.vscode/
+/*.exe
+
+*.md
+*.MD
+!/README.md
+!/docs/
+!/docs/*.md
+

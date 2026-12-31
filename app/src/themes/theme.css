@@ -1,0 +1,869 @@
+@import "tailwindcss";
+
+/* Dark, Mirage and Light are Ayu's colours. See ayu.ts, which has those of code and terminal. */
+:root {
+  color-scheme: dark;
+  --background: #0d1017;
+  --sidebar: #0d1017;
+  --panel: #141821;
+  --editor: #10141c;
+  --line-number: #5a6378a6;
+  --line-active: #161a24;
+  --added: #70bf56;
+  --modified: #73b8ff;
+  --border: #1b1f29;
+  --control-border: #5a6378;
+  --text-primary: #bfbdb6;
+  --text-secondary: #5a6378;
+  --accent: #e6b450;
+  --on-accent: #765b24;
+  --selection: #3388ff40;
+  --critical: #d95757;
+  --high: #ff8f40;
+  --medium: #ffb454;
+  --low: #59c2ff;
+  --hover: #47526633;
+  --active: #47526640;
+  --overlay: #0f131a;
+  --shadow: 0 4px 16px #00000080;
+  --peer-0: #e6b450;
+  --peer-1: #59c2ff;
+  --peer-2: #aad94c;
+  --peer-3: #d2a6ff;
+  --peer-4: #ff8f40;
+  --peer-5: #95e6cb;
+  --peer-6: #f07178;
+  --peer-7: #ffb454;
+  --peer-8: #39bae6;
+  --peer-9: #ff9ee5;
+  --peer-10: #b8cc52;
+  --peer-11: #9fb4ff;
+}
+
+:root[data-theme="mirage"] {
+  color-scheme: dark;
+  --background: #1f2430;
+  --sidebar: #1f2430;
+  --panel: #282e3b;
+  --editor: #242936;
+  --line-number: #707a8c80;
+  --line-active: #1a1f29;
+  --added: #87d96c;
+  --modified: #80bfff;
+  --border: #171b24;
+  --control-border: #707a8c;
+  --text-primary: #cccac2;
+  --text-secondary: #707a8c;
+  --accent: #ffcc66;
+  --on-accent: #735923;
+  --selection: #409fff40;
+  --critical: #ff6666;
+  --high: #ffa659;
+  --medium: #ffcd66;
+  --low: #73d0ff;
+  --hover: #69758c1f;
+  --active: #63759926;
+  --overlay: #1c212c;
+  --shadow: 0 4px 16px #0000004d;
+  --peer-0: #ffcc66;
+  --peer-1: #73d0ff;
+  --peer-2: #d5ff80;
+  --peer-3: #dfbfff;
+  --peer-4: #ffa659;
+  --peer-5: #95e6cb;
+  --peer-6: #f28779;
+  --peer-7: #ffd173;
+  --peer-8: #5ccfe6;
+  --peer-9: #ffa6e7;
+  --peer-10: #c8dc6a;
+  --peer-11: #a8bcff;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --background: #f8f9fa;
+  --sidebar: #f8f9fa;
+  --panel: #fafafa;
+  --editor: #fcfcfc;
+  --line-number: #828e9f66;
+  --line-active: #828e9f1a;
+  --added: #6cbf43;
+  --modified: #478acc;
+  --border: #6b7d8f1f;
+  --control-border: #828e9f;
+  --text-primary: #5c6166;
+  --text-secondary: #828e9f;
+  --accent: #f29718;
+  --on-accent: #7e4b01;
+  --selection: #035bd626;
+  --critical: #e65050;
+  --high: #fa8532;
+  --medium: #eba400;
+  --low: #22a4e6;
+  --hover: #6b7d8f1f;
+  --active: #6b7d8f24;
+  --overlay: #ffffff;
+  --shadow: 0 4px 16px #6b7d8f1a;
+  --peer-0: #d97706;
+  --peer-1: #0284c7;
+  --peer-2: #4d7c0f;
+  --peer-3: #7c3aed;
+  --peer-4: #ea580c;
+  --peer-5: #0d9488;
+  --peer-6: #dc2626;
+  --peer-7: #b45309;
+  --peer-8: #0e7490;
+  --peer-9: #be185d;
+  --peer-10: #4d7c0f;
+  --peer-11: #4338ca;
+}
+
+:root[data-theme="high-contrast-dark"] {
+  --line-active: transparent;
+  --background: #000000;
+  --sidebar: #000000;
+  --panel: #000000;
+  --editor: #000000;
+  --line-number: #ffffff;
+  --added: #7dffb0;
+  --modified: #ffd27a;
+  --border: #ffffff;
+  --control-border: #ffffff;
+  --text-primary: #ffffff;
+  --text-secondary: #ffffff;
+  --accent: #3dff9a;
+  --on-accent: #000000;
+  --selection: rgba(61, 255, 154, 0.35);
+  --critical: #ff8080;
+  --high: #ffa861;
+  --medium: #ffe04d;
+  --low: #8ab8ff;
+  --hover: #262626;
+  --active: #404040;
+  --overlay: #000000;
+  --shadow: none;
+  --peer-0: #3dff9a;
+  --peer-1: #8ab8ff;
+  --peer-2: #ffe04d;
+  --peer-3: #e5a3ff;
+  --peer-4: #ffa861;
+  --peer-5: #7dffb0;
+  --peer-6: #ff8080;
+  --peer-7: #ffd27a;
+  --peer-8: #66e0ff;
+  --peer-9: #ff9df0;
+  --peer-10: #d4ff66;
+  --peer-11: #b3c2ff;
+}
+
+:root[data-theme="high-contrast-light"] {
+  --line-active: transparent;
+  color-scheme: light;
+  --background: #ffffff;
+  --sidebar: #ffffff;
+  --panel: #ffffff;
+  --editor: #ffffff;
+  --line-number: #000000;
+  --added: #005a27;
+  --modified: #5a3d00;
+  --border: #000000;
+  --control-border: #000000;
+  --text-primary: #000000;
+  --text-secondary: #000000;
+  --accent: #005a2d;
+  --on-accent: #ffffff;
+  --selection: rgba(0, 90, 45, 0.25);
+  --critical: #9c0000;
+  --high: #7a3000;
+  --medium: #574100;
+  --low: #003da6;
+  --hover: #e6e6e6;
+  --active: #cccccc;
+  --overlay: #ffffff;
+  --shadow: none;
+  --peer-0: #005a2d;
+  --peer-1: #003da6;
+  --peer-2: #5a3d00;
+  --peer-3: #5b008a;
+  --peer-4: #7a3000;
+  --peer-5: #005a5a;
+  --peer-6: #9c0000;
+  --peer-7: #4a3b00;
+  --peer-8: #00485c;
+  --peer-9: #7a004f;
+  --peer-10: #3d4a00;
+  --peer-11: #2a1f9c;
+}
+
+@theme inline {
+  --color-*: initial;
+  --color-black: #000000;
+  --color-white: #ffffff;
+  --color-background: var(--background);
+  --color-sidebar: var(--sidebar);
+  --color-panel: var(--panel);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-overlay: var(--overlay);
+  --color-editor: var(--editor);
+  --color-border: var(--border);
+  --color-control: var(--control-border);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-critical: var(--critical);
+  --color-high: var(--high);
+  --color-medium: var(--medium);
+  --color-low: var(--low);
+  --color-added: var(--added);
+  --color-modified: var(--modified);
+  --font-sans: "Atkinson Hyperlegible Next Variable", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "Cascadia Code", monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    /* Unlike hidden, clip also stops scripts and focus from scrolling the window. */
+    overflow: clip;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 20px;
+    user-select: none;
+    cursor: default;
+  }
+
+  ::selection {
+    background: var(--selection);
+  }
+
+  :focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+  }
+
+  button {
+    cursor: default;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+    }
+  }
+}
+
+@layer components {
+  .button,
+  .field {
+    height: 28px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--text-primary);
+  }
+
+  .button {
+    padding-inline: 12px;
+  }
+
+  .button-primary {
+    border-color: var(--control-border);
+    background: var(--active);
+    font-weight: 600;
+  }
+
+  .field {
+    padding-inline: 8px;
+    user-select: text;
+  }
+
+  .field::placeholder {
+    color: var(--text-secondary);
+    opacity: 1;
+  }
+
+  /* The dropdown list is drawn by the system and needs an opaque background. */
+  select.field {
+    padding-inline: 4px;
+    background: var(--editor);
+  }
+
+  .button:not(.button-primary):hover:not(:disabled),
+  .field:hover:not(:disabled, :focus) {
+    border-color: var(--control-border);
+  }
+
+  :is(.button, .field):disabled {
+    opacity: 0.55;
+  }
+
+  :root[data-theme^="high-contrast"] :is(.button, .field):disabled {
+    border-style: dashed;
+    opacity: 1;
+  }
+
+  /* All text has the same colour here, so state and areas need lines. */
+  :root[data-theme^="high-contrast"] [role="tab"][aria-selected="true"] {
+    box-shadow: inset 0 -2px var(--accent);
+  }
+
+  :root[data-theme^="high-contrast"] [data-region="sidebar"] {
+    border-inline: 1px solid var(--border);
+  }
+
+  /* Text in the code view that a rule changed. */
+  .changed-text {
+    background: var(--selection);
+    outline: 1px solid var(--accent);
+  }
+
+  /* Beside lines that differ from what Git has. */
+  .git-mark {
+    margin-left: 4px;
+    width: 3px !important;
+    cursor: pointer;
+  }
+
+  .git-added {
+    background: var(--added);
+  }
+
+  .git-modified {
+    background: var(--modified);
+  }
+
+  /* A line cannot show that it is gone, so the border below the one before it does. */
+  .git-removed::after {
+    position: absolute;
+    bottom: -4px;
+    border-block: 4px solid transparent;
+    border-left: 5px solid var(--critical);
+    content: "";
+  }
+
+  .git-removed.git-top::after {
+    top: -4px;
+    bottom: auto;
+  }
+
+  /* Beside the numbers, where the program should stop. */
+  .breakpoint {
+    display: grid;
+    cursor: pointer;
+    place-items: center;
+  }
+
+  .breakpoint::before {
+    width: 10px;
+    height: 10px;
+    border: 1.5px solid var(--critical);
+    border-radius: 50%;
+    background: var(--critical);
+    content: "";
+  }
+
+  .breakpoint-asks::before {
+    background: radial-gradient(var(--editor) 25%, var(--critical) 30%);
+  }
+
+  .breakpoint-logs::before {
+    border-radius: 1px;
+    rotate: 45deg;
+    scale: 0.85;
+  }
+
+  .breakpoint-off::before {
+    border-color: var(--text-secondary);
+    background: var(--text-secondary);
+  }
+
+  .breakpoint-not::before {
+    border-color: var(--text-secondary);
+    background: none;
+  }
+
+  .breakpoint-hint::before {
+    opacity: 0.45;
+  }
+
+  .paused-line {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
+
+  .paused-caller {
+    background: color-mix(in srgb, var(--added) 14%, transparent);
+  }
+
+  .paused-arrow::after {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 14px;
+    height: 12px;
+    background: var(--accent);
+    clip-path: polygon(0 25%, 50% 25%, 50% 0, 100% 50%, 50% 100%, 50% 75%, 0 75%);
+    content: "";
+    scale: 0.8;
+  }
+
+  .paused-arrow-caller::after {
+    background: var(--added);
+  }
+
+  .icon-button {
+    display: grid;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    place-items: center;
+    border-radius: 3px;
+    color: var(--text-secondary);
+  }
+
+  .icon-button:hover {
+    background: var(--hover);
+    color: var(--text-primary);
+  }
+
+  /* The preview of a Markdown file. */
+  .markdown {
+    max-width: 860px;
+    font-size: 14px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown > * + * {
+    margin-top: 14px;
+  }
+
+  .markdown :is(h1, h2, h3, h4, h5, h6) {
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
+  .markdown > * + :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 26px;
+  }
+
+  .markdown h1 {
+    font-size: 26px;
+  }
+
+  .markdown h2 {
+    font-size: 20px;
+  }
+
+  .markdown h3 {
+    font-size: 16px;
+  }
+
+  .markdown :is(h1, h2) {
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .markdown a {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+  }
+
+  .markdown :is(ul, ol) {
+    padding-left: 26px;
+  }
+
+  .markdown ul {
+    list-style: disc;
+  }
+
+  .markdown ol {
+    list-style: decimal;
+  }
+
+  .markdown li:has(> input) {
+    list-style: none;
+  }
+
+  .markdown li > input {
+    margin: 0 6px 0 -20px;
+    vertical-align: middle;
+  }
+
+  .markdown :is(code, pre, kbd) {
+    border-radius: 3px;
+    background: var(--panel);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+  }
+
+  .markdown :is(code, kbd) {
+    padding: 2px 5px;
+  }
+
+  .markdown pre {
+    padding: 12px 14px;
+    overflow-x: auto;
+    white-space: pre;
+  }
+
+  .markdown pre code {
+    padding: 0;
+    background: none;
+  }
+
+  .markdown blockquote {
+    padding-left: 14px;
+    border-left: 3px solid var(--control-border);
+  }
+
+  .markdown table {
+    display: block;
+    overflow-x: auto;
+    border-collapse: collapse;
+  }
+
+  .markdown :is(th, td) {
+    padding: 5px 12px;
+    border: 1px solid var(--border);
+    text-align: left;
+  }
+
+  .markdown [align="center"] {
+    text-align: center;
+  }
+
+  .markdown [align="center"] > img {
+    margin-inline: auto;
+  }
+
+  .markdown th {
+    font-weight: 600;
+  }
+
+  .markdown hr {
+    border-color: var(--border);
+  }
+
+  .markdown img {
+    display: inline-block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  /* Behind pictures, so that their see-through parts can be told from white. */
+  .checkered {
+    background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+  }
+
+  .data {
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .overlay {
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--overlay);
+    box-shadow: var(--shadow);
+  }
+
+  /*
+   * Holds the menus Monaco still opens itself, such as on deleted lines in a diff. The menu of
+   * code is EditorMenu.tsx. Monaco puts them outside the editor, where the colours it defines do
+   * not reach, so without these they are see-through with black text.
+   */
+  .shadow-root-host {
+    --vscode-menu-background: var(--overlay);
+    --vscode-menu-foreground: var(--text-primary);
+    --vscode-menu-border: var(--border);
+    --vscode-menu-separatorBackground: var(--border);
+    --vscode-list-hoverBackground: var(--active);
+    --vscode-list-hoverForeground: var(--text-primary);
+    --vscode-widget-shadow: rgba(0, 0, 0, 0.35);
+    --vscode-cornerRadius-large: 5px;
+    --vscode-cornerRadius-medium: 3px;
+    font-family: var(--font-sans);
+  }
+
+  :root[data-theme^="high-contrast"] .shadow-root-host {
+    --vscode-menu-selectionBorder: var(--accent);
+    --vscode-widget-shadow: transparent;
+  }
+
+  /* Other people in the editor. Nothing here may take a click, except the markers at the edge. */
+  .live-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .live-layer > div {
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+
+  .live-layer > div > span {
+    position: absolute;
+    display: none;
+    padding: 0 5px;
+    border-radius: 3px;
+    background: var(--who);
+    color: var(--background);
+    font-family: var(--font-sans);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 15px;
+    white-space: nowrap;
+  }
+
+  .live-layer > .live-named > span {
+    display: block;
+  }
+
+  /* Between two positions that arrived, so that it moves and does not jump. */
+  .live-moving > .live-caret,
+  .live-moving > .live-pointer {
+    transition: transform 60ms linear;
+  }
+
+  /* The typing cursor is a line with a small flag. */
+  .live-layer > .live-caret {
+    width: 2px;
+    background: var(--who);
+  }
+
+  .live-caret::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 6px;
+    height: 4px;
+    background: var(--who);
+  }
+
+  .live-layer > .live-caret > span {
+    top: var(--label);
+    left: 0;
+  }
+
+  /* The mouse is an arrow, so that nobody takes one for the other. */
+  .live-layer > .live-pointer {
+    width: 13px;
+    height: 17px;
+  }
+
+  .live-pointer::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--who);
+    clip-path: polygon(0 0, 0 82%, 24% 62%, 41% 100%, 60% 91%, 44% 55%, 76% 55%);
+  }
+
+  .live-layer > .live-pointer > span {
+    top: 15px;
+    left: 9px;
+  }
+
+  .live-layer > .live-idle {
+    opacity: 0.55;
+  }
+
+  .live-layer > .live-edge {
+    right: calc(18px + var(--index) * 90px);
+    left: auto;
+    pointer-events: auto;
+  }
+
+  .live-layer > .live-edge > span {
+    position: static;
+    display: block;
+    max-width: 86px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .live-layer > .live-edge-up {
+    top: 4px;
+  }
+
+  .live-layer > .live-edge-down {
+    top: auto;
+    bottom: 4px;
+  }
+
+  .live-selection {
+    background: color-mix(in srgb, var(--who) 26%, transparent);
+  }
+
+  /* Where an agent is: the line, and at its end who it is. */
+  .agent-line {
+    box-shadow: inset 2px 0 var(--who);
+  }
+
+  .agent-label {
+    color: var(--who);
+    font-size: 0.85em;
+    opacity: 0.85;
+  }
+
+  /* Edit with AI, between the lines of the editor. */
+  .ai-piece {
+    background: var(--hover);
+  }
+
+  .ai-edit {
+    z-index: 10;
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .ai-edit-row {
+    display: flex;
+    gap: 6px;
+    max-width: 720px;
+  }
+
+  .ai-edit-row > .field {
+    flex: 1;
+    min-width: 0;
+    padding-block: 3px;
+    resize: none;
+    background: var(--panel);
+    outline: none;
+  }
+
+  .ai-edit-row > .field:focus {
+    border-color: var(--control-border);
+  }
+
+  .ai-edit-buttons {
+    display: flex;
+    gap: 6px;
+  }
+
+  .ai-edit-note {
+    display: block;
+    color: var(--text-secondary);
+    font-size: 12px;
+  }
+
+  .ai-edit-note.ai-edit-wrong {
+    color: var(--critical);
+  }
+
+  .ai-edit-result {
+    overflow: auto;
+    font-family: var(--code-font);
+    font-size: var(--code-size);
+    line-height: var(--code-height);
+    white-space: pre;
+    user-select: text;
+  }
+
+  .ai-new {
+    background: color-mix(in srgb, var(--added) 16%, transparent);
+  }
+
+  .ai-gone {
+    background: color-mix(in srgb, var(--critical) 14%, transparent);
+    text-decoration: line-through;
+    text-decoration-color: var(--critical);
+  }
+
+  /* Answers in the chat are as large as everything around them. */
+  .markdown.chat-words {
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .markdown.chat-words > * + * {
+    margin-top: 8px;
+  }
+
+  .markdown.chat-words :is(h1, h2, h3, h4, h5, h6) {
+    margin-top: 12px;
+    padding-bottom: 0;
+    border: 0;
+    font-size: 13px;
+  }
+
+  :is(.live-selection-0, .agent-0) {
+    --who: var(--peer-0);
+  }
+
+  :is(.live-selection-1, .agent-1) {
+    --who: var(--peer-1);
+  }
+
+  :is(.live-selection-2, .agent-2) {
+    --who: var(--peer-2);
+  }
+
+  :is(.live-selection-3, .agent-3) {
+    --who: var(--peer-3);
+  }
+
+  :is(.live-selection-4, .agent-4) {
+    --who: var(--peer-4);
+  }
+
+  :is(.live-selection-5, .agent-5) {
+    --who: var(--peer-5);
+  }
+
+  :is(.live-selection-6, .agent-6) {
+    --who: var(--peer-6);
+  }
+
+  :is(.live-selection-7, .agent-7) {
+    --who: var(--peer-7);
+  }
+
+  :is(.live-selection-8, .agent-8) {
+    --who: var(--peer-8);
+  }
+
+  :is(.live-selection-9, .agent-9) {
+    --who: var(--peer-9);
+  }
+
+  :is(.live-selection-10, .agent-10) {
+    --who: var(--peer-10);
+  }
+
+  :is(.live-selection-11, .agent-11) {
+    --who: var(--peer-11);
+  }
+
+  /* Who started a command in a shared terminal. */
+  .live-ran {
+    padding-inline: 1ch;
+    background: var(--editor);
+    color: var(--who);
+    text-align: right;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+}

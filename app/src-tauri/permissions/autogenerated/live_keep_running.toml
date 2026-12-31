@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-keep-running"
+description = "Enables the live_keep_running command without any pre-configured scope."
+commands.allow = ["live_keep_running"]
+
+[[permission]]
+identifier = "deny-live-keep-running"
+description = "Denies the live_keep_running command without any pre-configured scope."
+commands.deny = ["live_keep_running"]

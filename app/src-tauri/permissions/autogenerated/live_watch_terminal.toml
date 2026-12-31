@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-watch-terminal"
+description = "Enables the live_watch_terminal command without any pre-configured scope."
+commands.allow = ["live_watch_terminal"]
+
+[[permission]]
+identifier = "deny-live-watch-terminal"
+description = "Denies the live_watch_terminal command without any pre-configured scope."
+commands.deny = ["live_watch_terminal"]

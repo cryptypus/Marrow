@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-talk-view"
+description = "Enables the talk_view command without any pre-configured scope."
+commands.allow = ["talk_view"]
+
+[[permission]]
+identifier = "deny-talk-view"
+description = "Denies the talk_view command without any pre-configured scope."
+commands.deny = ["talk_view"]

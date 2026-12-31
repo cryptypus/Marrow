@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-ask-to-type"
+description = "Enables the live_ask_to_type command without any pre-configured scope."
+commands.allow = ["live_ask_to_type"]
+
+[[permission]]
+identifier = "deny-live-ask-to-type"
+description = "Denies the live_ask_to_type command without any pre-configured scope."
+commands.deny = ["live_ask_to_type"]

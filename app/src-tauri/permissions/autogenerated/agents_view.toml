@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-view"
+description = "Enables the agents_view command without any pre-configured scope."
+commands.allow = ["agents_view"]
+
+[[permission]]
+identifier = "deny-agents-view"
+description = "Denies the agents_view command without any pre-configured scope."
+commands.deny = ["agents_view"]

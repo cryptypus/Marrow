@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-send-back"
+description = "Enables the agents_send_back command without any pre-configured scope."
+commands.allow = ["agents_send_back"]
+
+[[permission]]
+identifier = "deny-agents-send-back"
+description = "Denies the agents_send_back command without any pre-configured scope."
+commands.deny = ["agents_send_back"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-take-over"
+description = "Enables the live_take_over command without any pre-configured scope."
+commands.allow = ["live_take_over"]
+
+[[permission]]
+identifier = "deny-live-take-over"
+description = "Denies the live_take_over command without any pre-configured scope."
+commands.deny = ["live_take_over"]

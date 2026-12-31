@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-rename-terminal"
+description = "Enables the live_rename_terminal command without any pre-configured scope."
+commands.allow = ["live_rename_terminal"]
+
+[[permission]]
+identifier = "deny-live-rename-terminal"
+description = "Denies the live_rename_terminal command without any pre-configured scope."
+commands.deny = ["live_rename_terminal"]

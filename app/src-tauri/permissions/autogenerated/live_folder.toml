@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-folder"
+description = "Enables the live_folder command without any pre-configured scope."
+commands.allow = ["live_folder"]
+
+[[permission]]
+identifier = "deny-live-folder"
+description = "Denies the live_folder command without any pre-configured scope."
+commands.deny = ["live_folder"]

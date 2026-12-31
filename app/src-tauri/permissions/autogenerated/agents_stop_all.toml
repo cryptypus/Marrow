@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-stop-all"
+description = "Enables the agents_stop_all command without any pre-configured scope."
+commands.allow = ["agents_stop_all"]
+
+[[permission]]
+identifier = "deny-agents-stop-all"
+description = "Denies the agents_stop_all command without any pre-configured scope."
+commands.deny = ["agents_stop_all"]

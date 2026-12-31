@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-team-stop"
+description = "Enables the agents_team_stop command without any pre-configured scope."
+commands.allow = ["agents_team_stop"]
+
+[[permission]]
+identifier = "deny-agents-team-stop"
+description = "Denies the agents_team_stop command without any pre-configured scope."
+commands.deny = ["agents_team_stop"]

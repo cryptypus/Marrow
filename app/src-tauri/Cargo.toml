@@ -1,0 +1,33 @@
+[package]
+name = "marrow"
+description = "Marrow, a code editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "marrow"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+marrow-host.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["protocol-asset", "tray-icon", "unstable"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[features]
+# Set by the Tauri CLI for release bundles; serves embedded assets instead of the dev server.
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints]
+workspace = true

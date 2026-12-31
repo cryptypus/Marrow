@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-agents-take-back"
+description = "Enables the agents_take_back command without any pre-configured scope."
+commands.allow = ["agents_take_back"]
+
+[[permission]]
+identifier = "deny-agents-take-back"
+description = "Denies the agents_take_back command without any pre-configured scope."
+commands.deny = ["agents_take_back"]

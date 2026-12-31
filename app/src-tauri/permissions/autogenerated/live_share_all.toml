@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-share-all"
+description = "Enables the live_share_all command without any pre-configured scope."
+commands.allow = ["live_share_all"]
+
+[[permission]]
+identifier = "deny-live-share-all"
+description = "Denies the live_share_all command without any pre-configured scope."
+commands.deny = ["live_share_all"]

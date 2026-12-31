@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-compiler-detect"
+description = "Enables the compiler_detect command without any pre-configured scope."
+commands.allow = ["compiler_detect"]
+
+[[permission]]
+identifier = "deny-compiler-detect"
+description = "Denies the compiler_detect command without any pre-configured scope."
+commands.deny = ["compiler_detect"]

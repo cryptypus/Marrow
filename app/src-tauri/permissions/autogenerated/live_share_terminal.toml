@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-live-share-terminal"
+description = "Enables the live_share_terminal command without any pre-configured scope."
+commands.allow = ["live_share_terminal"]
+
+[[permission]]
+identifier = "deny-live-share-terminal"
+description = "Denies the live_share_terminal command without any pre-configured scope."
+commands.deny = ["live_share_terminal"]

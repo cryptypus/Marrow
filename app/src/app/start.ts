@@ -1,0 +1,219 @@
+/** Starts everything in the order it depends on each other. */
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+import "../commands/all";
+
+import { startAskBox } from "../agents/askBox";
+import { startActions } from "../agents/doAction";
+import { registerDebugHover } from "../debug/marks";
+import { startDebugger } from "../debug/store";
+import { startFixes } from "../agents/fixed";
+import { startChat } from "../agents/chat";
+import { startCompletions } from "../agents/completions";
+import { startFollowingAgents } from "../agents/follow";
+import { startAgents } from "../agents/store";
+import { startBackupScheduler } from "../backups/store";
+import { detectProjectCompilers } from "../compilers/store";
+import { applyZoom } from "../commands/all";
+import { startParts } from "../components/parts";
+import { loadShortcuts, rebuildShortcuts, shortcutsChanged } from "../commands/shortcuts";
+import { flushBackups } from "../documents/backups";
+import { filesChanged, onDidOpen, useDocuments } from "../documents/documents";
+import { applyTheme } from "../editors/monaco";
+import { watchIndentation } from "../editors/options";
+import { onGitFailure } from "../git/actions";
+import { refreshGit, refreshGitSoon, useGit } from "../git/store";
+import { host, messageOf, nextId, type Target, type WatchEvent } from "../host/bridge";
+import { startLanguages, stopServers, tellServers } from "../languages/servers";
+import { startLiveProjects } from "../live/start";
+import { allTabs } from "../layout/editors";
+import { watchProblems } from "../panels/markers";
+import { useEditors } from "../stores/editors";
+import { openFile, setBeforeLeaving, watchDocuments } from "../stores/files";
+import { notify, run } from "../stores/notifications";
+import { ask } from "../stores/overlay";
+import { useProject } from "../stores/project";
+import { flushSession, startSession, useSession } from "../stores/session";
+import { loadSettings, setting, settingsChanged, useSettings } from "../stores/settings";
+import { loadTree, treeChanged } from "../stores/tree";
+import { restyleTerminals } from "../terminals/terminals";
+import { activePatterns } from "../utils/globs";
+import { baseName, isInside, join, parentOf, pathKey, setPlatform } from "../utils/paths";
+import { viewedFilesChanged } from "../viewers/file";
+import { documentEdited, watchFocus } from "./autosave";
+import { startMacMenu } from "./macMenu";
+import { publishState } from "./state";
+
+const system = window.matchMedia("(prefers-color-scheme: light)");
+const systemContrast = window.matchMedia("(prefers-contrast: more)");
+
+function showTheme() {
+  const chosen = setting("workbench.colorTheme");
+  const brightness = system.matches ? "light" : "dark";
+  const like = systemContrast.matches ? `high-contrast-${brightness}` : brightness;
+  document.documentElement.dataset["theme"] = chosen === "system" ? like : chosen;
+  applyTheme();
+  restyleTerminals();
+}
+
+export async function start() {
+  const boot = await host.boot();
+  setPlatform(boot.platform);
+  const root = boot.folder;
+  useProject.setState({ boot, root });
+  await loadSettings(boot.dataDir, root);
+  showTheme();
+  startParts();
+  system.addEventListener("change", showTheme);
+  systemContrast.addEventListener("change", showTheme);
+  await loadShortcuts();
+
+  watchIndentation();
+  watchDocuments();
+  watchProblems();
+  watchFocus();
+  onDidOpen(({ id }, model) => {
+    model.onDidChangeContent(() => documentEdited(id));
+  });
+  onGitFailure((error) => notify(messageOf(error)));
+  useSettings.subscribe(({ values }, before) => {
+    if (values === before.values) return;
+    showTheme();
+    if (values["marrow.keymap"] !== before.values["marrow.keymap"]) rebuildShortcuts();
+    if (values["window.zoomLevel"] !== before.values["window.zoomLevel"]) void applyZoom();
+    if (values["files.exclude"] !== before.values["files.exclude"]) void loadTree();
+    if (values["git.enabled"] !== before.values["git.enabled"]) void refreshGit();
+  });
+
+  // The terminal panel may be open from last time and needs a shell at once.
+  const [shells] = await Promise.all([host.shells(), startSession()]);
+  useProject.setState({ shells });
+  openTargets(boot.files);
+  // Files named on the command line, while their folder is already open here.
+  void getCurrentWindow().listen<Target[]>("open-files", ({ payload }) => openTargets(payload));
+  if (allTabs(useEditors.getState().layout).length === 0 && root === null) {
+    const { welcomed } = useSession.getState();
+    useEditors.getState().open({ type: welcomed ? "welcome" : "setup" });
+  }
+  watchClosing();
+  void getCurrentWindow().setTitle(root === null ? "Marrow" : `${baseName(root)} - Marrow`);
+  if (boot.platform === "darwin") startMacMenu();
+  publishState();
+}
+
+function openTargets(targets: Target[]) {
+  for (const { path, line, column } of targets) {
+    openFile(path, { ...(line ? { line } : {}), ...(column ? { column } : {}) });
+  }
+}
+
+/** What can wait until the window is drawn. */
+export async function startLater() {
+  if (setting("window.zoomLevel") !== 0) void applyZoom();
+  await Promise.all([loadTree(), refreshGit(), watchDisk()]);
+  startLanguages();
+  void startDebugger();
+  registerDebugHover();
+  run(startLiveProjects);
+  startAgents();
+  startFollowingAgents();
+  startChat();
+  startAskBox();
+  startFixes();
+  startActions();
+  startCompletions();
+  startBackupScheduler();
+  void detectProjectCompilers(true);
+}
+
+/** Notices what other programs do to files. */
+async function watchDisk() {
+  const { boot, root } = useProject.getState();
+  const excludes = activePatterns(setting("files.watcherExclude"));
+  const listen = (event: WatchEvent) => {
+    if (event.event === "lost") {
+      notify(`Changes by other programs are no longer noticed: ${event.message}`);
+      return;
+    }
+    const paths = event.changes.map(({ path }) => path);
+    filesChanged(paths);
+    viewedFilesChanged(paths);
+    settingsChanged(paths);
+    shortcutsChanged(paths);
+    tellServers(event.changes);
+    const { top } = useGit.getState();
+    const git = top === undefined ? undefined : join(top, ".git");
+    // Git writes to its own folder all the time. Only these files change what is shown.
+    const matters = (path: string) =>
+      git === undefined || !isInside(path, git) || /(?:HEAD|index|refs|packed-refs)/.test(path);
+    if (paths.some(matters)) refreshGitSoon();
+    // 0 is a change of the text, which the tree does not show.
+    const moved = event.changes.flatMap(({ path, type }) => (type === 0 ? [] : [path]));
+    if (moved.length > 0) treeChanged(moved);
+  };
+  const watch = (path: string, recursive: boolean) => {
+    const id = nextId();
+    return host
+      .watch(id, path, { recursive, excludes: recursive ? excludes : [] }, listen)
+      .catch((error: unknown) =>
+        notify(
+          `Changes in ${baseName(path)} by other programs are not noticed: ${messageOf(error)}`,
+        ),
+      );
+  };
+  await watch(boot.dataDir, false);
+  if (root !== null) await watch(root, true);
+  const { top } = useGit.getState();
+  if (top !== undefined && root !== null && !isInside(top, root))
+    await watch(join(top, ".git"), false);
+
+  // Files from elsewhere are watched through their folders while they are open.
+  const outside = new Map<string, number>();
+  const follow = () => {
+    const wanted = new Map(
+      Object.values(useDocuments.getState().all).flatMap(({ input }) => {
+        if (input.type !== "file" || (root !== null && isInside(input.path, root))) return [];
+        const folder = parentOf(input.path);
+        return [[pathKey(folder), folder] as const];
+      }),
+    );
+    for (const [key, id] of outside) {
+      if (wanted.has(key)) continue;
+      outside.delete(key);
+      void host.unwatch(id);
+    }
+    for (const [key, folder] of wanted) {
+      if (outside.has(key) || key === pathKey(boot.dataDir)) continue;
+      const id = nextId();
+      outside.set(key, id);
+      host.watch(id, folder, { recursive: false, excludes: [] }, listen).catch(console.warn);
+    }
+  };
+  follow();
+  useDocuments.subscribe(({ all }, before) => {
+    if (Object.keys(all).length !== Object.keys(before.all).length) follow();
+  });
+}
+
+/** Keeps unsaved text for the next start, so closing never has to ask. */
+async function mayLeave(): Promise<boolean> {
+  const isSafe = await flushBackups();
+  if (!isSafe) {
+    const message = "Unsaved text could not be backed up. Closing now loses it.";
+    const choice = await ask("Close anyway?", message, [
+      { id: "close", label: "Close and lose it" },
+    ]);
+    if (!choice) return false;
+  }
+  await flushSession();
+  await Promise.race([stopServers(), new Promise((resolve) => setTimeout(resolve, 1_000))]);
+  return true;
+}
+
+function watchClosing() {
+  setBeforeLeaving(mayLeave);
+  void getCurrentWindow().onCloseRequested(async (event) => {
+    event.preventDefault();
+    if (await mayLeave()) await getCurrentWindow().destroy();
+  });
+}

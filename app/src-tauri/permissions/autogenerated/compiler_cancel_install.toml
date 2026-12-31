@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-compiler-cancel-install"
+description = "Enables the compiler_cancel_install command without any pre-configured scope."
+commands.allow = ["compiler_cancel_install"]
+
+[[permission]]
+identifier = "deny-compiler-cancel-install"
+description = "Denies the compiler_cancel_install command without any pre-configured scope."
+commands.deny = ["compiler_cancel_install"]
