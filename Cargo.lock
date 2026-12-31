@@ -2599,7 +2599,7 @@ dependencies = [
 
 [[package]]
 name = "marrow"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "marrow-host",
  "serde",
@@ -2614,7 +2614,7 @@ dependencies = [
 
 [[package]]
 name = "marrow-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anthropic",
  "argon2",

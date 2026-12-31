@@ -11,7 +11,7 @@
 
 **A local desktop IDE for working with teammates and AI agents, built in Rust and TypeScript.**
 
-![Version](https://img.shields.io/badge/VERSION-0.1.0-ff5b45?style=for-the-badge&labelColor=2b313a)
+![Version](https://img.shields.io/badge/VERSION-0.1.1-ff5b45?style=for-the-badge&labelColor=2b313a)
 ![Platform](https://img.shields.io/badge/PLATFORM-WINDOWS%20%E2%80%A2%20MACOS%20%E2%80%A2%20LINUX-2563eb?style=for-the-badge&labelColor=2b313a)
 
 ![Rust](https://img.shields.io/badge/Rust-2024-b7410e?style=flat-square&logo=rust&logoColor=white&labelColor=1c2026)
@@ -33,7 +33,7 @@ Download from [Releases](https://github.com/cryptypus/Marrow/releases/latest) or
 
 | Platform | File | Status |
 | --- | --- | --- |
-| Windows 11 (x64) | `Marrow_0.1.0_x64-setup.exe` | Tested |
+| Windows 11 (x64) | `Marrow_0.1.1_x64-setup.exe` | Tested |
 | macOS (arm64) | `.dmg` | Not tested on hardware |
 | Linux (x64) | `.deb` / `.AppImage` | Not tested on hardware |
 
@@ -43,7 +43,7 @@ The Windows installer installs per user and can add **Open with Marrow** / **Ope
 <summary><strong>Verify the download</strong></summary>
 
 ```powershell
-Get-FileHash .\Marrow_0.1.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Marrow_0.1.1_x64-setup.exe -Algorithm SHA256
 ```
 
 Compare the output with `SHA256SUMS.txt`.
