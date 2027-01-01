@@ -130,6 +130,7 @@ describe("AI in the menus", { concurrent: true, timeout: 120_000 }, () => {
     expect(JSON.stringify(model.asked[0])).toContain("def total");
     await field.fill("Tell me more");
     await field.press("Enter");
+    await until(() => model.asked.length, 2);
     await box.getByRole("button", { name: "Stop" }).click();
     await until(() => model.cancelled, 1);
     await box.getByRole("button", { name: "Go on in the chat" }).click();
