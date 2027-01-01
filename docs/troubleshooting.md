@@ -12,6 +12,14 @@ Use **Force Stop** in the chat or run **Force Stop the Current Chat** from the c
 
 ## Startup & window issues
 
+### Windows app tests cannot connect to WebView2
+
+The test launcher assigns a fresh loopback CDP port and a separate profile for
+each Marrow process. To check startup before running the whole suite, run
+`pnpm test:app tests/app/startup.test.ts` in `app/` after building the app.
+If the runner cannot connect, the error includes the endpoint it tried and the
+last Playwright connection error.
+
 ### Windows SmartScreen warns about an unrecognised app
 The release installer (`Marrow_0.1.2_x64-setup.exe`) is not code-signed yet. Click **More info → Run anyway** after verifying the SHA-256 checksum against the release.
 
