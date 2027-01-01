@@ -116,13 +116,13 @@ export function TitleBar() {
         >
           <PanelBottom size={15} />
         </Toggle>
-        <Hint text="Open browser window" command="marrow.browser.open">
+        <Hint text="New browser tab" command="marrow.browser.new">
           <button
             type="button"
-            aria-label="Open browser window"
+            aria-label="New browser tab"
             data-part="title.browser"
             className="icon-button"
-            onClick={() => runCommand("marrow.browser.open")}
+            onClick={() => runCommand("marrow.browser.new")}
           >
             <Globe size={15} />
           </button>
