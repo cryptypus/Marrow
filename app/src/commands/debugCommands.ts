@@ -87,6 +87,15 @@ const switchAll = (toOn: boolean) =>
   useDebug.getState().breakpoints.forEach(({ id }) => switchBreakpoint(id, toOn));
 
 export function registerDebugCommands(showView: (view: "debug") => void) {
+  registerCommand("marrow.debug.toggleException", {
+    hidden: true,
+    title: "Toggle Exception Breakpoint",
+    run: ({ sessionId, filter }) =>
+      useDebug
+        .getState()
+        .sessions.find(({ id }) => id === sessionId)
+        ?.toggleException(filter),
+  });
   registerCommands("Debug", {
     "workbench.view.debug": {
       title: "Show Run and Debug",

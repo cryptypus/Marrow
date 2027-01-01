@@ -2,15 +2,17 @@
 import { isInside, samePath } from "../utils/paths";
 import { type Breakpoint, inFile, missingFor, type Taken, toProtocol } from "./breakpoints";
 import { DebugConnection, type Transport } from "./connection";
-import type {
-  Capabilities,
-  Output,
-  Scope,
-  SetBreakpoint,
-  StackFrame,
-  Stopped,
-  Thread,
-  Variable,
+import {
+  type Capabilities,
+  type Output,
+  type Scope,
+  type SetBreakpoint,
+  type StackFrame,
+  type Stopped,
+  terminalRequest,
+  type TerminalRequest,
+  type Thread,
+  type Variable,
 } from "./dap";
 
 export type SessionState = "starting" | "running" | "paused" | "ended";
@@ -43,11 +45,14 @@ interface Hooks {
   paused: (frame: StackFrame | undefined) => void;
   /** The program starts another one, which is debugged too. */
   child: (session: Session) => void;
+  terminal?: (options: TerminalRequest) => Promise<number | null>;
 }
 
 const MOST_FRAMES = 200;
 /** How long a debugger may take to say hello. */
 const START_MS = 20_000;
+/** Loading a large program or starting a terminal may take longer than initializing DAP. */
+const LAUNCH_MS = 60_000;
 /** How long a program may take to end by itself. */
 const END_MS = 2_000;
 
@@ -75,6 +80,8 @@ export class Session {
   /** Counts pauses, because values belong to one. */
   pause = 0;
   exitCode: number | undefined;
+  enabledExceptions: readonly string[] = [];
+  changingExceptions = false;
 
   private readonly connection: DebugConnection;
   /** By the numbers of the debugger. */
@@ -117,7 +124,7 @@ export class Session {
           linesStartAt1: true,
           columnsStartAt1: true,
           supportsVariableType: true,
-          supportsRunInTerminalRequest: false,
+          supportsRunInTerminalRequest: this.hooks.terminal !== undefined,
           supportsStartDebuggingRequest: true,
           supportsInvalidatedEvent: true,
         }),
@@ -126,9 +133,11 @@ export class Session {
       );
       // Some answer this only once the breakpoints are set, so it is not waited for here.
       const launched = this.connection.request(this.launch.request, this.launch.args);
-      await Promise.race([this.ready, launched.then(() => this.ready)]);
-      await this.configure();
-      await launched;
+      await within(
+        Promise.all([launched, this.ready.then(() => this.configure())]),
+        LAUNCH_MS,
+        "The debugger did not finish starting.",
+      );
       if (this.state === "starting") this.set("running");
     } catch (error) {
       await this.connection.close();
@@ -151,12 +160,35 @@ export class Session {
     }
     const { exceptionBreakpointFilters: filters = [] } = this.can;
     if (filters.length > 0) {
-      await this.connection.request("setExceptionBreakpoints", {
-        filters: filters.filter((one) => one.default).map(({ filter }) => filter),
-      });
+      await this.setExceptions(filters.filter((one) => one.default).map(({ filter }) => filter));
     }
     if (this.can.supportsConfigurationDoneRequest) {
       await this.connection.request("configurationDone");
+    }
+  }
+
+  private async setExceptions(filters: string[]) {
+    await this.connection.request("setExceptionBreakpoints", { filters });
+    this.enabledExceptions = filters;
+    this.hooks.changed();
+  }
+
+  async toggleException(filter: string) {
+    if (
+      this.changingExceptions ||
+      (this.state !== "running" && this.state !== "paused") ||
+      !this.can.exceptionBreakpointFilters?.some((one) => one.filter === filter)
+    )
+      return;
+    const filters = new Set(this.enabledExceptions);
+    if (!filters.delete(filter)) filters.add(filter);
+    this.changingExceptions = true;
+    this.hooks.changed();
+    try {
+      await this.setExceptions([...filters]);
+    } finally {
+      this.changingExceptions = false;
+      this.hooks.changed();
     }
   }
 
@@ -223,6 +255,7 @@ export class Session {
       }
       case "capabilities":
         this.can = { ...this.can, ...(body as { capabilities: Capabilities }).capabilities };
+        this.hooks.changed();
         break;
       case "invalidated":
         this.pause += 1;
@@ -256,6 +289,12 @@ export class Session {
   }
 
   private async asked(command: string, args: unknown): Promise<unknown> {
+    if (command === "runInTerminal" && this.hooks.terminal) {
+      if (this.isStopping || this.state === "ended")
+        throw new Error("The debug session is ending.");
+      const pid = await this.hooks.terminal(terminalRequest(args));
+      return pid === null ? {} : { processId: pid };
+    }
     if (command !== "startDebugging" || !this.transport.again) {
       throw new Error(`Marrow does not know ${command}.`);
     }

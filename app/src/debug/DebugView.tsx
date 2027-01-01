@@ -1,4 +1,15 @@
-import { Circle, CircleDashed, CircleDot, Diamond, Plus, Settings, Trash2, X } from "lucide-react";
+import {
+  Circle,
+  CircleDashed,
+  CircleDot,
+  Diamond,
+  Plus,
+  Settings,
+  Square,
+  SquareCheck,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -50,6 +61,7 @@ type Thing =
   | { is: "session"; session: Session }
   | { is: "thread"; session: Session; thread: number }
   | { is: "frame"; session: Session; frame: StackFrame }
+  | { is: "exception"; sessionId: number; filter: string }
   | { is: "breakpoint"; breakpoint: Breakpoint };
 
 const LONGEST = 300;
@@ -236,6 +248,22 @@ export function DebugView({ tools }: ViewProps) {
     const { breakpoints } = debug;
     const clear = { label: "Remove all", icon: Trash2, run: removeAllBreakpoints };
     if (part("Breakpoints", breakpoints.length > 0 ? { actions: [clear] } : {})) {
+      if (session && (session.state === "running" || session.state === "paused")) {
+        for (const { filter, label } of session.can.exceptionBreakpointFilters ?? []) {
+          const enabled = session.enabledExceptions.includes(filter);
+          add(
+            { is: "exception", sessionId: session.id, filter },
+            {
+              id: `exception ${filter}`,
+              depth: 1,
+              label,
+              icon: enabled ? SquareCheck : Square,
+              detail: enabled ? "On" : "Off",
+              title: `Break on ${label}`,
+            },
+          );
+        }
+      }
       const sorted = breakpoints.toSorted(
         (a, b) => a.path.localeCompare(b.path) || a.line - b.line,
       );
@@ -277,7 +305,10 @@ export function DebugView({ tools }: ViewProps) {
 
   const open = (row: TreeRow, keep: boolean) => {
     const thing = things.get(row.id);
-    if (thing?.is === "frame") thing.session.selectFrame(thing.frame.id);
+    if (thing?.is === "exception") {
+      const { sessionId, filter } = thing;
+      runCommand("marrow.debug.toggleException", { sessionId, filter });
+    } else if (thing?.is === "frame") thing.session.selectFrame(thing.frame.id);
     else if (thing?.is === "session") {
       useDebug.setState({ current: thing.session.id });
     } else if (thing?.is === "breakpoint") {

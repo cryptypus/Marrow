@@ -72,6 +72,11 @@ describe("what a debugger gets", () => {
   it("knows how to run without debugging", () => {
     expect(toLaunch(config, "/p", false).launch.args["noDebug"]).toBe(true);
   });
+
+  it.each(["debugpy", "node"])("keeps an explicit integrated terminal for %s", (type) => {
+    const { launch } = toLaunch({ ...config, type, console: "integratedTerminal" }, "/p", true);
+    expect(launch.args["console"]).toBe("integratedTerminal");
+  });
 });
 
 describe("what is found by itself", () => {

@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 import { type Breakpoint, moved, parseBreakpoints } from "../../src/debug/breakpoints";
-import type { StackFrame } from "../../src/debug/dap";
+import type { Message, StackFrame } from "../../src/debug/dap";
+import type { Transport } from "../../src/debug/connection";
 import { type Said, Session } from "../../src/debug/session";
 import { transportTo } from "../programs";
 
@@ -120,6 +121,75 @@ describe("a debug session", { concurrent: true }, () => {
     await expect(session.start()).rejects.toThrow("no such file");
     expect(session.state).toBe("ended");
   });
+
+  it("can turn off the adapter's default exception breakpoint", async () => {
+    const { session, pausedAt, ended } = start(["a = 1", "fail skipped"], [{ line: 1 }]);
+    await session.start();
+    await pausedAt(1, 1);
+    expect(session.enabledExceptions).toEqual(["fail"]);
+    await session.toggleException("fail");
+    expect(session.enabledExceptions).toEqual([]);
+    await session.continue();
+    await ended();
+  });
+});
+
+it("hands a runInTerminal request to the PTY hook and returns the process ID", async () => {
+  let receive: Parameters<Transport["open"]>[0] = () => undefined;
+  const messages: Message[] = [];
+  const deliver = (message: Message) =>
+    receive({ event: "message", json: JSON.stringify(message) });
+  const terminal = vi.fn<(options: unknown) => Promise<number>>().mockResolvedValue(321);
+  const args = { cwd: root, args: ["python", "a b.py"], env: { OLD: null, NEW: "enabled" } };
+  const transport: Transport = {
+    open: async (listen) => {
+      receive = listen;
+    },
+    close: async () => undefined,
+    send: async (json) => {
+      const message = JSON.parse(json) as Message;
+      messages.push(message);
+      if (message.type !== "request") return;
+      deliver({
+        seq: 100 + message.seq,
+        type: "response",
+        request_seq: message.seq,
+        command: message.command,
+        success: true,
+      });
+      if (message.command === "initialize") {
+        deliver({ seq: 200, type: "event", event: "initialized" });
+      } else if (message.command === "launch") {
+        deliver({ seq: 201, type: "request", command: "runInTerminal", arguments: args });
+      }
+    },
+  };
+  const session = new Session(
+    { name: "Interactive", adapterId: "test", request: "launch", args: {}, root },
+    transport,
+    {
+      breakpoints: () => [],
+      changed: () => undefined,
+      said: () => undefined,
+      paused: () => undefined,
+      child: () => undefined,
+      terminal,
+    },
+  );
+  await session.start();
+  await vi.waitFor(() =>
+    expect(messages).toContainEqual(
+      expect.objectContaining({
+        command: "runInTerminal",
+        success: true,
+        request_seq: 201,
+        body: { processId: 321 },
+      }),
+    ),
+  );
+  expect(messages[0]).toMatchObject({ arguments: { supportsRunInTerminalRequest: true } });
+  expect(terminal).toHaveBeenCalledWith(args);
+  await session.stop();
 });
 
 describe("breakpoints", () => {

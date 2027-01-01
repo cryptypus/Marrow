@@ -156,7 +156,7 @@ export function toLaunch(
         launch: {
           ...base,
           adapterId: "debugpy",
-          args: { justMyCode: true, ...common, type: "python", console: "internalConsole" },
+          args: { justMyCode: true, console: "internalConsole", ...common, type: "python" },
         },
         ignored,
       };
@@ -166,11 +166,11 @@ export function toLaunch(
           ...base,
           adapterId: "pwa-node",
           args: {
+            console: "internalConsole",
             ...common,
             name: config.name,
             type: "pwa-node",
             request: config.request,
-            console: "internalConsole",
             __workspaceFolder: root,
           },
         },

@@ -60,6 +60,10 @@ describe("the debugger", { concurrent: true, timeout: 90_000 }, () => {
     await run(app, "workbench.view.debug");
     const view = app.page.locator('[data-view="debug"]');
     await view.locator("[data-row]", { hasText: "b: 2" }).waitFor();
+    const failures = view.locator("[data-row]", { hasText: "Failures" });
+    await failures.getByText("On", { exact: true }).waitFor();
+    await failures.click();
+    await failures.getByText("Off", { exact: true }).waitFor();
 
     // F11 goes into the function here, and does not make the window fill the screen.
     await app.page.keyboard.press("F11");
@@ -81,6 +85,10 @@ describe("the debugger", { concurrent: true, timeout: 90_000 }, () => {
     await until(async () => (await debug()).state, "inactive");
     await until(async () => (await debug()).console.at(-1)?.text, "5\n");
     await bar.waitFor({ state: "detached" });
+    await run(app, "workbench.action.output.toggleOutput");
+    const channel = app.page.getByRole("combobox", { name: "Whose output" });
+    await channel.selectOption("Debug: lldb-dap");
+    await app.page.getByText("Starting Main", { exact: true }).waitFor();
     expect(app.problems).toEqual([]);
     await app.close();
   });

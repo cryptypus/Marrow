@@ -6,12 +6,13 @@ import { host, messageOf, nextId } from "../host/bridge";
 import { activePath } from "../stores/editors";
 import { openFile, saveAll } from "../stores/files";
 import { inform, notify } from "../stores/notifications";
+import { log } from "../stores/output";
 import { ask, pick } from "../stores/overlay";
 import { projectRoot, stateFolder, useProject } from "../stores/project";
 import { isTrusted, rememberTrust } from "../stores/session";
 import { setting } from "../stores/settings";
 import { useShell } from "../stores/shell";
-import { defaultShell } from "../terminals/terminals";
+import { defaultShell, startDebugTerminal } from "../terminals/terminals";
 import { join, samePath } from "../utils/paths";
 import { type Breakpoint, parseBreakpoints } from "./breakpoints";
 import {
@@ -449,16 +450,36 @@ async function begin(config: RunConfig, isDebugging: boolean) {
       ]);
       return;
     }
+    const channel = `Debug: ${launch.adapterId}`;
+    log(channel, `${launch.request === "attach" ? "Attaching" : "Starting"} ${launch.name}`);
     const session: Session = new Session(launch, connect({ ...program, cwd: root }), {
       breakpoints: () => (isDebugging ? own() : []),
       changed: () => useDebug.getState().sessions.forEach(changed),
-      said: say,
+      said: (entry) => {
+        say(entry);
+        if (entry.kind === "note" || entry.kind === "error") {
+          log(channel, entry.text.slice(0, LONGEST_LINE));
+        }
+      },
       paused: show,
       child: add,
+      terminal: async ({ title, cwd, args: [command, ...args], env }) => {
+        const shell = useShell.getState();
+        shell.showPanel("terminal");
+        return startDebugTerminal(title ?? launch.name, {
+          program: command,
+          args,
+          cwd: cwd || root,
+          env: { TERM_PROGRAM: "Marrow", COLORTERM: "truecolor", ...env },
+        });
+      },
     });
     add(session);
     try {
       await session.start();
+    } catch (error) {
+      log(channel, messageOf(error));
+      throw error;
     } finally {
       changed(session);
     }

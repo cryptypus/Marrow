@@ -72,6 +72,45 @@ export interface Output {
   line?: number;
 }
 
+export interface TerminalRequest {
+  title?: string;
+  cwd: string;
+  args: [string, ...string[]];
+  env?: Record<string, string | null>;
+}
+
+export function terminalRequest(value: unknown): TerminalRequest {
+  if (!value || typeof value !== "object") throw new Error("Missing debugger terminal arguments.");
+  const { title, cwd, args, env, kind } = value as Record<string, unknown>;
+  if (kind !== undefined && kind !== "integrated") {
+    throw new Error("Choose an integrated terminal in the debug configuration.");
+  }
+  if (
+    typeof cwd !== "string" ||
+    !Array.isArray(args) ||
+    typeof args[0] !== "string" ||
+    !args[0] ||
+    !args.every((arg) => typeof arg === "string")
+  ) {
+    throw new Error("The debugger must supply a working directory and command arguments.");
+  }
+  if (
+    env !== undefined &&
+    (!env ||
+      typeof env !== "object" ||
+      Array.isArray(env) ||
+      Object.values(env).some((entry) => entry !== null && typeof entry !== "string"))
+  ) {
+    throw new Error("The debugger supplied an invalid terminal environment.");
+  }
+  return {
+    cwd,
+    args: args as TerminalRequest["args"],
+    ...(typeof title === "string" && title.trim() ? { title } : {}),
+    ...(env === undefined ? {} : { env: env as Record<string, string | null> }),
+  };
+}
+
 export type Message =
   | { seq: number; type: "request"; command: string; arguments?: unknown }
   | {
