@@ -394,7 +394,7 @@ function TerminalTree() {
                 aria-selected={isFocused}
                 aria-expanded={row.hasChildren ? !row.collapsed : undefined}
                 tabIndex={isFocused ? 0 : -1}
-                draggable
+                data-internal-drag=""
                 title={`${info.name}${info.title ? ` — ${info.title}` : ""}\nDrag into the terminal area to show side-by-side`}
                 style={{ paddingLeft: 6 + row.depth * 14 }}
                 className={`group relative flex h-[24px] cursor-grab items-center gap-1 pr-1 ${

@@ -11,7 +11,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { create } from "zustand";
 
 import { codeFont } from "../editors/options";
-import { host, messageOf, nextId, type Shell } from "../host/bridge";
+import { host, messageOf, nextId, type Shell, type TerminalLaunch } from "../host/bridge";
 import { notify, run } from "../stores/notifications";
 import { ask } from "../stores/overlay";
 import { isMac, projectRoot, useProject } from "../stores/project";
@@ -197,8 +197,31 @@ function launchTerminal(options: NewTerminal): TerminalInfo | undefined {
     notify("No shell was found on this computer.");
     return undefined;
   }
-  const id = nextId();
   const cwd = options.cwd ?? projectRoot() ?? boot.home;
+  const info = prepareTerminal(shell.name, cwd);
+  const begin = start(
+    info.id,
+    {
+      program: shell.path,
+      args: shell.args,
+      cwd,
+      env: { TERM_PROGRAM: "Marrow", COLORTERM: "truecolor" },
+    },
+    options.run,
+  );
+  starts.set(info.id, () => {
+    starts.delete(info.id);
+    begin().catch((error: unknown) => startFailed(info, error));
+  });
+  return {
+    ...info,
+    shellPath: shell.path,
+    ...(options.parentId !== undefined ? { parentId: options.parentId } : {}),
+  };
+}
+
+function prepareTerminal(name: string, cwd: string): TerminalInfo {
+  const id = nextId();
   const { xterm, fit, search, element } = createXterm(cwd);
   element.dataset["terminal"] = String(id);
   live.set(id, { xterm, fit, search, element, opened: false, drawn: 0 });
@@ -208,16 +231,29 @@ function launchTerminal(options: NewTerminal): TerminalInfo | undefined {
     if (shared) renamed(shared, title);
   });
   xterm.attachCustomKeyEventHandler((event) => handleKey(xterm, event));
-  start(id, shell, cwd, options.run);
-  return {
-    id,
-    name: shell.name,
-    title: "",
-    ended: undefined,
-    shellPath: shell.path,
-    cwd,
-    ...(options.parentId !== undefined ? { parentId: options.parentId } : {}),
-  };
+  return { id, name, title: "", ended: undefined, cwd };
+}
+
+function startFailed({ id, name }: TerminalInfo, error: unknown) {
+  patchTerminal(id, { ended: messageOf(error) });
+  live.get(id)?.xterm.write(`\r\n${name} could not be started: ${messageOf(error)}\r\n`);
+}
+
+type TerminalProgram = Omit<TerminalLaunch, "cols" | "rows">;
+
+/** Starts an adapter's command directly in a PTY, keeping every argument separate. */
+export async function startDebugTerminal(name: string, program: TerminalProgram) {
+  const info = prepareTerminal(name, program.cwd);
+  useTerminals.setState((state) => ({ ...state, ...addTerminalTab(state, info) }));
+  requestAnimationFrame(() => {
+    if (useTerminals.getState().pane === info.id) focusTerminal(info.id);
+  });
+  try {
+    return await start(info.id, program)();
+  } catch (error) {
+    startFailed(info, error);
+    throw error;
+  }
 }
 
 /** Shows a terminal of someone else, in a tab of its own. */
@@ -323,9 +359,9 @@ export function noteInTerminal(id: number, text: string, color: string) {
 }
 
 /** Starts the shell once the terminal has a size, so that its first lines are not broken. */
-function start(id: number, shell: Shell, cwd: string, first: string | undefined) {
+function start(id: number, program: TerminalProgram, first?: string) {
   const terminal = live.get(id);
-  if (!terminal) return;
+  if (!terminal) throw new Error("The terminal was closed before it started.");
   const { xterm } = terminal;
   /** Typed before the shell was ready. A shell throws away what comes too early. */
   let waiting: string[] | undefined = first ? [`${first}\r`] : [];
@@ -348,12 +384,9 @@ function start(id: number, shell: Shell, cwd: string, first: string | undefined)
     void host.acknowledgeTerminal(id, unconfirmed).catch(() => undefined);
     unconfirmed = 0;
   };
-  const begin = async () => {
+  return async () => {
     const launch = {
-      program: shell.path,
-      args: shell.args,
-      cwd,
-      env: { TERM_PROGRAM: "Marrow", COLORTERM: "truecolor" },
+      ...program,
       cols: Math.max(2, xterm.cols),
       rows: Math.max(1, xterm.rows),
     };
@@ -365,7 +398,7 @@ function start(id: number, shell: Shell, cwd: string, first: string | undefined)
     const resized = () => {
       if (useTerminals.getState().all[id]?.ended === undefined) run(tell);
     };
-    await host.startTerminal(id, launch, (event) => {
+    const pid = await host.startTerminal(id, launch, (event) => {
       if (event.event === "exit") {
         ended(id, event.code);
         return;
@@ -383,14 +416,8 @@ function start(id: number, shell: Shell, cwd: string, first: string | undefined)
     xterm.onResize(resized);
     // It may have changed while the shell was starting.
     resized();
+    return pid;
   };
-  starts.set(id, () => {
-    starts.delete(id);
-    begin().catch((error: unknown) => {
-      patchTerminal(id, { ended: messageOf(error) });
-      xterm.write(`\r\n${shell.name} could not be started: ${messageOf(error)}\r\n`);
-    });
-  });
 }
 
 const starts = new Map<number, () => void>();
