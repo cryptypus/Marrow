@@ -1,6 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, PanelsTopLeft, RotateCw } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { runCommand } from "../commands/registry";
 import { IconButton } from "../components/IconButton";
@@ -28,6 +28,7 @@ export default function BrowserEditor({ group, input }: { group: string; input: 
   const [isLoading, setIsLoading] = useState(input.url !== "");
   const [lastPropUrl, setLastPropUrl] = useState(input.url);
   const addressRef = useRef<HTMLInputElement>(null);
+  const inputFocused = useRef(false);
 
   const currentUrl = index >= 0 ? (history[index] ?? "") : "";
   const tabId = editorId(input);
@@ -100,11 +101,36 @@ export default function BrowserEditor({ group, input }: { group: string; input: 
     navigate(draft);
   };
 
+  const onBrowserKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (
+      inputFocused.current ||
+      event.defaultPrevented ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) return;
+    if (event.key.toLowerCase() === "r") {
+      event.preventDefault();
+      reload();
+    }
+  };
+
   const canBack = index > 0;
   const canForward = index >= 0 && index < history.length - 1;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-editor" data-browser={tabId}>
+    <div className="flex h-full min-h-0 flex-col bg-editor" data-browser={tabId}
+      onKeyDownCapture={onBrowserKeyDown}
+      onAuxClickCapture={(event) => {
+        if (event.button === 3 && canBack) {
+          event.preventDefault();
+          go(-1);
+        } else if (event.button === 4 && canForward) {
+          event.preventDefault();
+          go(1);
+        }
+      }}>
       <div
         role="toolbar"
         aria-label="Browser controls"
@@ -134,6 +160,8 @@ export default function BrowserEditor({ group, input }: { group: string; input: 
             placeholder="localhost:5193 or https://…"
             spellCheck={false}
             autoComplete="off"
+            onFocus={() => { inputFocused.current = true; }}
+            onBlur={() => { inputFocused.current = false; }}
             className="field data h-6 min-w-0 flex-1 text-xs"
             onChange={(event) => {
               setDraft(event.target.value);
