@@ -1,4 +1,5 @@
 import { browserTitle } from "../browser/url";
+import type { BrowserViewport } from "../browser/viewport";
 import { baseName, pathKey } from "../utils/paths";
 import type { ViewKind } from "../viewers/kinds";
 import type { CallTarget } from "../languages/calls";
@@ -22,8 +23,10 @@ export type EditorInput =
   /** Models, connections, rules and the log. */
   | { type: "ai" }
   /** A built-in web browser tab, usually opened beside code. */
-  | { type: "browser"; id: number; url: string }
+  | { type: "browser"; id: number; url: string; viewport?: BrowserViewport }
   | { type: "calls"; target: CallTarget }
+  | { type: "plugin"; id: string }
+  | { type: "pluginWebview"; pluginId: string; viewId: string; title: string }
   | { type: "welcome" }
   | { type: "setup" }
   | { type: "settings" }
@@ -83,6 +86,10 @@ export function editorId(input: EditorInput): string {
       return `browser:${input.id}`;
     case "calls":
       return `calls:${pathKey(input.target.path)}:${input.target.line}:${input.target.column}`;
+    case "plugin":
+      return `plugin:${input.id}`;
+    case "pluginWebview":
+      return `pluginWebview:${input.pluginId}:${input.viewId}`;
     default:
       return input.type;
   }
@@ -110,6 +117,10 @@ export function editorTitle(input: EditorInput): string {
       return browserTitle(input.url);
     case "calls":
       return `Calls · ${baseName(input.target.path)}`;
+    case "plugin":
+      return `Plugin: ${input.id}`;
+    case "pluginWebview":
+      return input.title;
     case "welcome":
       return "Welcome";
     case "setup":

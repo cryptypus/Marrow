@@ -49,6 +49,10 @@ interface AiGroup {
 let aiGroup: (<P extends keyof Places>(place: P, at: Places[P]) => AiGroup) | undefined;
 export const setAiGroup = (group: typeof aiGroup) => (aiGroup = group);
 
+/** What enabled plugins contribute to right-click menus. */
+let pluginMenuGroup: (<P extends keyof Places>(place: P, at: Places[P]) => MenuItem<unknown>[]) | undefined;
+export const setPluginMenuGroup = (group: typeof pluginMenuGroup) => (pluginMenuGroup = group);
+
 /** Every place with the commands it can offer. */
 export const allMenus = () =>
   [...groups].map(([place, items]) => ({
@@ -81,8 +85,9 @@ function entryOf<At>(item: MenuItem<At>, at: At): MenuEntry[] {
 export function menuFor<P extends keyof Places>(place: P, at: Places[P]): MenuEntry[] {
   const hidden = setting("menus.hidden");
   const ai = aiGroup?.(place, at) ?? { first: [], rest: [] };
+  const pluginItems = pluginMenuGroup?.(place, at) ?? [];
   const [usual, ...more] = (groups.get(place) ?? []) as unknown as MenuItem<Places[P]>[][];
-  const sections = [ai.first, usual ?? [], ai.rest, ...more].map((group) => {
+  const sections = [ai.first, usual ?? [], ai.rest, ...more, pluginItems].map((group) => {
     const entries: MenuEntry[] = [];
     const inside = new Map<string, MenuEntry[]>();
     for (const item of group) {

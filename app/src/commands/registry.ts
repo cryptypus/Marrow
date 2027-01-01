@@ -3,6 +3,7 @@
  * and later an agent will too. Names are VS Code's where VS Code has the same action, so existing
  * `keybindings.json` files keep working.
  */
+import type { BrowserViewport } from "../browser/viewport";
 import type { Part } from "../layout/parts";
 import type { CallTarget } from "../languages/calls";
 import { messageOf } from "../host/bridge";
@@ -58,6 +59,12 @@ export interface CommandArguments {
   "marrow.browser.open": { url?: string } | undefined;
   "simpleBrowser.show": { url?: string } | undefined;
   "marrow.browser.new": { url?: string } | undefined;
+  "marrow.browser.viewport": { viewport: BrowserViewport; group: string; tab: string } | undefined;
+  "marrow.plugins.open": { id: string };
+  "marrow.plugins.enable": { id: string };
+  "marrow.plugins.disable": { id: string };
+  "marrow.plugins.editSource": { id: string };
+  "marrow.plugins.resetSettings": { id: string };
   "marrow.plugins.remove": { id: string };
   "marrow.plugins.applyAppearance": { id: string | null };
   "marrow.plugins.buttons": { place: "toolbar" | "statusBar" };

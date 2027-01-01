@@ -32,4 +32,16 @@ describe("plugin JavaScript", () => {
       }),
     ).rejects.toThrow(/interrupt/i);
   });
+
+  it("passes plugin settings and pluginId in the third context argument", async () => {
+    await expect(
+      evaluateScript({
+        source: "(input, _lang, ctx) => ctx.pluginId + ':' + ctx.settings.greeting + ' ' + input",
+        input: "world",
+        language: "plaintext",
+        pluginId: "demo",
+        settings: { greeting: "Hi" },
+      }),
+    ).resolves.toBe("demo:Hi world");
+  });
 });

@@ -1,11 +1,19 @@
 import { Ellipsis } from "lucide-react";
 import { runCommand } from "../commands/registry";
 import { Hint } from "../components/Hint";
-import { pluginCommand, usePlugins } from "./store";
+import { enabledManifests, pluginCommand, usePlugins } from "./store";
 
 export function PluginButtons({ place }: { place: "toolbar" | "statusBar" }) {
   const manifests = usePlugins((state) => state.manifests);
-  const buttons = manifests.flatMap((manifest) =>
+  const disabledIds = usePlugins((state) => state.disabledIds);
+  const active = enabledManifests({
+    manifests,
+    disabledIds,
+    appearanceId: null,
+    settings: {},
+    appearanceOverrides: {},
+  });
+  const buttons = active.flatMap((manifest) =>
     (manifest[place] ?? []).map((button) => ({
       ...button,
       id: pluginCommand(manifest.id, button.command),

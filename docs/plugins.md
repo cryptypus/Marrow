@@ -69,6 +69,15 @@ edited file again with the same plugin ID and confirm replacement. To uninstall
 it, run **Plugins: Manage Installed Plugins**, select the plugin, and confirm.
 Share the JSON file with anyone who wants to install it.
 
+## Plugin Manager
+
+Open the **Plugins** view from the Activity Bar (or press `Ctrl+Shift+X` / `Cmd+Shift+X`) to manage local plugins without a marketplace:
+
+- Search installed plugins by name, ID, description, or author.
+- Click **Install from File…** to install or replace a local `.json` manifest, or **Create New Plugin…** to scaffold a starter manifest in the editor.
+- Enable or disable any plugin without uninstalling it. Disabling unregisters its commands, shortcuts, buttons, and theme until re-enabled.
+- Click any plugin to open its **Plugin Detail** tab with **Details** (including rendered Markdown `readme`), **Feature Contributions** (commands with Run buttons, shortcuts, dialogs, and theme swatches), and **Settings** (live controls for plugin-declared settings).
+
 ## Commands and actions
 
 - Set `apiVersion` to `1` or `2`. Both support every feature below.
@@ -129,8 +138,29 @@ before the script finishes.
 - `panels` is a list of up to 20 dialogs. Give each an `id`, a `title`, `text`
   of up to 4,000 characters, and optional `buttons`. Panels also get their own
   Command Palette entries with IDs `plugin.<plugin-id>.panel.<panel-id>`.
-- Labels, body text and button actions use Marrow's existing UI. The API does
-  not accept raw HTML, CSS, or DOM scripts.
+- `webviews` is a list of up to 10 sandboxed HTML/CSS/JS editor tabs (`id`,
+  `title`, `html` up to 64 KiB). Open them via Command Palette
+  (`plugin.<plugin-id>.webview.<view-id>`) or the `openWebview` action.
+- `sidebarViews` is a list of up to 10 sandboxed HTML/CSS/JS sections rendered
+  in the Plugins sidebar.
+- `treeViews` is a list of up to 10 collapsible tree views rendered in the
+  Plugins sidebar (`id`, `title`, nested `items` up to 4 levels deep) whose
+  entries run the plugin's commands on click.
+- `menus.editor` adds entries to the editor's right-click context menu under a
+  submenu named after the plugin.
+- `keybindings` binds keyboard shortcuts (`command`, `key`, optional `mac` and
+  `when`) directly into Marrow's shortcut table.
+- `settings` declares typed settings (`boolean`, `string`, `number`, `color`,
+  `select`) edited in the Plugin Detail **Settings** tab and passed into scripts
+  as the 3rd `context` argument `(text, languageId, { pluginId, settings })`.
+  Setting `themeColor` on a `color` setting updates that Marrow theme color live.
+- `snippets`, `codeLens`, and `decorations` contribute Monaco code snippets,
+  inline clickable CodeLens actions, and regex-matched inline decorations.
+
+Inside `webviews` and `sidebarViews`, code runs in `<iframe sandbox="allow-scripts">`
+with no DOM or Tauri IPC access. Call `acquireMarrowApi()` (or `acquireVsCodeApi()`)
+to receive theme CSS variables and send messages (`runCommand`, `setSetting`,
+`setAppearance`, `resetAppearance`, `insertText`, `notify`, `openBrowser`, `getState`).
 
 ### Appearance
 

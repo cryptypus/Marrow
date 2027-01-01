@@ -7,6 +7,7 @@ import { DebugView } from "../debug/DebugView";
 import { GitView } from "../git/GitView";
 import type { ViewId } from "../layout/shell";
 import { LiveView } from "../live/LiveView";
+import { PluginsView } from "../plugins/PluginsView";
 import { useShell } from "../stores/shell";
 import { ExplorerView } from "../views/ExplorerView";
 import { SearchView } from "../views/SearchView";
@@ -24,6 +25,7 @@ const CONTENT: Record<ViewId, ComponentType<ViewProps>> = {
   search: SearchView,
   git: GitView,
   debug: DebugView,
+  plugins: PluginsView,
   live: LiveView,
   agents: AgentsView,
   backups: BackupsView,

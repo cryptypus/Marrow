@@ -91,6 +91,7 @@ export const MENUS: { title: string; items: MenuItem[] }[] = [
       "workbench.view.search",
       "workbench.view.scm",
       "workbench.view.debug",
+      "workbench.view.extensions",
       "marrow.view.live",
       "workbench.actions.view.problems",
       "workbench.action.output.toggleOutput",

@@ -31,6 +31,7 @@ import { startLanguages, stopServers, tellServers } from "../languages/servers";
 import { startLiveProjects } from "../live/start";
 import { allTabs } from "../layout/editors";
 import { watchProblems } from "../panels/markers";
+import { startPluginEditorFeatures } from "../plugins/editorFeatures";
 import { paintPluginAppearance, pluginAppearance, usePlugins } from "../plugins/store";
 import { useEditors } from "../stores/editors";
 import { openFile, setBeforeLeaving, watchDocuments } from "../stores/files";
@@ -73,13 +74,14 @@ export async function start() {
   showTheme();
   usePlugins.subscribe((state, before) => {
     const appearance = pluginAppearance(state);
-    if (appearance === pluginAppearance(before)) return;
+    if (JSON.stringify(appearance) === JSON.stringify(pluginAppearance(before))) return;
     showTheme();
     const fontFamily = codeFont(useSettings.getState().values);
     const fontSize = appearance?.codeSize ?? setting("editor.fontSize");
     for (const editor of monaco.editor.getEditors()) editor.updateOptions({ fontFamily, fontSize });
   });
   startParts();
+  startPluginEditorFeatures();
   system.addEventListener("change", showTheme);
   systemContrast.addEventListener("change", showTheme);
   await loadShortcuts();
@@ -150,7 +152,9 @@ function openTargets(targets: Target[]) {
 export async function startLater() {
   run(resumeLocalModel);
   if (setting("window.zoomLevel") !== 0) void applyZoom();
-  await Promise.all([loadTree(), refreshGit(), watchDisk()]);
+  // Resolve Git top-level before watchDisk so an outer `.git` folder is watched reliably.
+  await Promise.all([loadTree(), refreshGit()]);
+  await watchDisk();
   startLanguages();
   void startDebugger();
   registerDebugHover();
@@ -166,6 +170,8 @@ export async function startLater() {
   startUpdateChecks();
   void detectProjectCompilers(true);
 }
+
+const activeWatches = new Set<number>();
 
 /** Notices what other programs do to files. */
 async function watchDisk() {
@@ -223,13 +229,15 @@ async function watchDisk() {
   };
   const watch = (path: string, recursive: boolean) => {
     const id = nextId();
+    activeWatches.add(id);
     return host
       .watch(id, path, { recursive, excludes: recursive ? excludes : [] }, listen)
-      .catch((error: unknown) =>
+      .catch((error: unknown) => {
+        activeWatches.delete(id);
         notify(
           `Changes in ${baseName(path)} by other programs are not noticed: ${messageOf(error)}`,
-        ),
-      );
+        );
+      });
   };
   await watch(boot.dataDir, false);
   if (root !== null) await watch(root, true);
@@ -250,18 +258,29 @@ async function watchDisk() {
     for (const [key, id] of outside) {
       if (wanted.has(key)) continue;
       outside.delete(key);
+      activeWatches.delete(id);
       void host.unwatch(id);
     }
     for (const [key, folder] of wanted) {
       if (outside.has(key) || key === pathKey(boot.dataDir)) continue;
       const id = nextId();
       outside.set(key, id);
-      host.watch(id, folder, { recursive: false, excludes: [] }, listen).catch(console.warn);
+      activeWatches.add(id);
+      host.watch(id, folder, { recursive: false, excludes: [] }, listen).catch((err) => {
+        outside.delete(key);
+        activeWatches.delete(id);
+        console.warn(err);
+      });
     }
   };
   follow();
-  useDocuments.subscribe(({ all }, before) => {
-    if (Object.keys(all).length !== Object.keys(before.all).length) follow();
+  let lastDocKeys = Object.keys(useDocuments.getState().all).sort().join("\0");
+  useDocuments.subscribe(({ all }) => {
+    const nextDocKeys = Object.keys(all).sort().join("\0");
+    if (nextDocKeys !== lastDocKeys) {
+      lastDocKeys = nextDocKeys;
+      follow();
+    }
   });
 }
 
@@ -276,6 +295,9 @@ async function mayLeave(): Promise<boolean> {
     if (!choice) return false;
   }
   await flushSession();
+  const watches = [...activeWatches];
+  activeWatches.clear();
+  await Promise.allSettled(watches.map((id) => host.unwatch(id)));
   await Promise.race([stopServers(), new Promise((resolve) => setTimeout(resolve, 1_000))]);
   return true;
 }

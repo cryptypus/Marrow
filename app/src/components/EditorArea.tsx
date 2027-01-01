@@ -1,4 +1,5 @@
 import {
+  Blocks,
   BookOpen,
   Code,
   Columns2,
@@ -290,6 +291,8 @@ const ICONS: Partial<Record<EditorInput["type"], LucideIcon>> = {
   work: FileCheck2,
   ai: Settings2,
   browser: Globe,
+  plugin: Blocks,
+  pluginWebview: Blocks,
   welcome: Rocket,
   setup: Rocket,
   settings: Settings,
@@ -300,7 +303,8 @@ function TabView({ group, tab, active, focused, marker }: TabViewProps) {
   const element = useRef<HTMLDivElement>(null);
   const path = "path" in tab.input ? tab.input.path : undefined;
   const isText = tab.input.type === "file" || tab.input.type === "untitled";
-  const document = useDocuments((state) => (isText ? state.all[tab.id] : undefined));
+  const dirty = useDocuments((state) => isText && state.all[tab.id]?.dirty === true);
+  const missing = useDocuments((state) => isText && state.all[tab.id]?.missing === true);
   const change = useGit((state) => (path ? state.byPath[pathKey(path)] : undefined));
   const visitors = useVisitors(path);
   /** Two open files with the same name need their folder too. */
@@ -330,7 +334,6 @@ function TabView({ group, tab, active, focused, marker }: TabViewProps) {
   const title = editorTitle(tab.input);
   const known = isText ? fileIcon(title) : undefined;
   const icon = known ?? ICONS[tab.input.type] ?? Settings;
-  const dirty = document?.dirty === true;
   return (
     <Menu entries={() => menuFor("tab", { group, tab })}>
       <div
@@ -370,7 +373,7 @@ function TabView({ group, tab, active, focused, marker }: TabViewProps) {
         )}
         {createElement(icon, { size: 16, className: `flex-none ${known ? "" : "opacity-75"}` })}
         <span
-          className={`truncate ${tab.preview ? "italic" : ""} ${document?.missing ? "line-through" : ""} ${changeTone(change)}`}
+          className={`truncate ${tab.preview ? "italic" : ""} ${missing ? "line-through" : ""} ${changeTone(change)}`}
         >
           {title}
         </span>

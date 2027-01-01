@@ -414,6 +414,12 @@ registerCommands("View", {
     inTerminal: true,
     run: () => showView("git"),
   },
+  "workbench.view.extensions": {
+    title: "Plugins",
+    keys: "mod+shift+x",
+    inTerminal: true,
+    run: () => showView("plugins"),
+  },
   "marrow.view.live": { title: "Live", inTerminal: true, run: () => showView("live") },
   "marrow.view.backups": {
     title: "Backups",

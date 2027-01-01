@@ -1,5 +1,6 @@
 import {
   Archive,
+  Blocks,
   Bot,
   Bug,
   Files,
@@ -28,6 +29,7 @@ export const VIEW_INFO: Record<ViewId, { title: string; icon: LucideIcon; comman
   search: { title: "Search", icon: Search, command: "workbench.view.search" },
   git: { title: "Source control", icon: GitBranch, command: "workbench.view.scm" },
   debug: { title: "Run and debug", icon: Bug, command: "workbench.view.debug" },
+  plugins: { title: "Plugins", icon: Blocks, command: "workbench.view.extensions" },
   live: { title: "Live", icon: Users, command: "marrow.view.live" },
   agents: { title: "Agents", icon: Bot, command: "marrow.view.agents" },
   backups: { title: "Backups", icon: Archive, command: "marrow.view.backups" },

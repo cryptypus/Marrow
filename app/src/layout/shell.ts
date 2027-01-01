@@ -3,6 +3,7 @@ export const VIEWS = [
   "search",
   "git",
   "debug",
+  "plugins",
   "live",
   "agents",
   "backups",

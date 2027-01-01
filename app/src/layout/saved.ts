@@ -9,6 +9,7 @@ import {
   type Tab,
 } from "./editors";
 import { normalizeBrowserUrl } from "../browser/url";
+import { isBrowserViewport } from "../browser/viewport";
 import { VIEW_KINDS } from "../viewers/kinds";
 import {
   CHAT_WIDTH,
@@ -100,7 +101,11 @@ function parseGroup(value: unknown): Group {
   for (const item of array(saved["tabs"])) {
     const tab = object(item);
     // What these showed may be gone by the next start.
-    if (["snapshotDiff", "versions", "work", "ai", "calls"].includes(string(object(tab["input"])["type"])))
+    if (
+      ["snapshotDiff", "versions", "work", "ai", "calls", "plugin", "pluginWebview"].includes(
+        string(object(tab["input"])["type"]),
+      )
+    )
       continue;
     const input = parseInput(tab["input"]);
     const id = editorId(input);
@@ -131,7 +136,8 @@ function parseInput(value: unknown): EditorInput {
       const rawUrl = string(input["url"]);
       const url = rawUrl === "" ? "" : normalizeBrowserUrl(rawUrl);
       if (url === undefined) throw new LayoutError();
-      return { type: "browser", id, url };
+      const viewport = input["viewport"];
+      return { type: "browser", id, url, ...(isBrowserViewport(viewport) ? { viewport } : {}) };
     }
     default:
       return { type: oneOf(input["type"], ["welcome", "setup", "settings", "shortcuts"]) };

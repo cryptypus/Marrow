@@ -24,6 +24,7 @@ export const PARTS = {
       "activity.search": "Search",
       "activity.git": "Source control",
       "activity.debug": "Run and debug",
+      "activity.plugins": "Plugins",
       "activity.live": "Live",
       "activity.agents": "Agents",
       "activity.backups": "Backups",

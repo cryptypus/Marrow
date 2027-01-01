@@ -5,16 +5,26 @@ export interface ScriptRequest {
   source: string;
   input: string;
   language: string;
+  settings?: Record<string, string | number | boolean>;
+  pluginId?: string;
 }
 
-export async function evaluateScript({ source, input, language }: ScriptRequest): Promise<string> {
+export async function evaluateScript({
+  source,
+  input,
+  language,
+  settings = {},
+  pluginId = "",
+}: ScriptRequest): Promise<string> {
   if (input.length > maxText)
     throw new Error("Select at most 128 Ki characters for a plugin script.");
-  const vm = (await getQuickJS()).newContext();
+  const quickJS = await getQuickJS();
+  const runtime = quickJS.newRuntime();
+  runtime.setMemoryLimit(16 * 1024 * 1024);
+  runtime.setMaxStackSize(512 * 1024);
+  runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + 200));
+  const vm = runtime.newContext();
   try {
-    vm.runtime.setMemoryLimit(16 * 1024 * 1024);
-    vm.runtime.setMaxStackSize(512 * 1024);
-    vm.runtime.setInterruptHandler(shouldInterruptAfterDeadline(Date.now() + 200));
     // Functions run in QuickJS. No Marrow, DOM or networking APIs are installed in this context.
     const value = vm.unwrapResult(vm.evalCode(`(${source})`, "plugin.js"));
     try {
@@ -22,8 +32,12 @@ export async function evaluateScript({ source, input, language }: ScriptRequest)
         throw new Error("Plugin script source must be a function.");
       const argument = vm.newString(input);
       const lang = vm.newString(language);
+      const contextJson = JSON.stringify({ pluginId, settings });
+      const contextHandle = vm.unwrapResult(vm.evalCode(`(${contextJson})`, "context.json"));
       try {
-        const result = vm.unwrapResult(vm.callFunction(value, vm.undefined, argument, lang));
+        const result = vm.unwrapResult(
+          vm.callFunction(value, vm.undefined, argument, lang, contextHandle),
+        );
         try {
           if (vm.typeof(result) !== "string")
             throw new Error("Plugin scripts must return a string.");
@@ -35,6 +49,7 @@ export async function evaluateScript({ source, input, language }: ScriptRequest)
           result.dispose();
         }
       } finally {
+        contextHandle.dispose();
         argument.dispose();
         lang.dispose();
       }
@@ -43,5 +58,6 @@ export async function evaluateScript({ source, input, language }: ScriptRequest)
     }
   } finally {
     vm.dispose();
+    runtime.dispose();
   }
 }

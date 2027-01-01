@@ -1,0 +1,133 @@
+{
+  "apiVersion": 2,
+  "id": "custom-background",
+  "name": "Custom Background",
+  "version": "2.0.0",
+  "author": "Marrow",
+  "description": "Interactive Background Studio webview tab + live color pickers to customize Marrow's entire workbench background.",
+  "readme": "# Custom Background\n\nCustomize Marrow's workbench background live using the built-in **Background Studio** webview tab or the **Settings** tab.\n\n## Features\n- **Background Studio** (`Ctrl+Alt+B` / `Cmd+Alt+B` or **BG Studio** in the status bar): pick a preset or dial in custom colors with live preview.\n- **Settings tab**: individual color pickers bound directly to Marrow's theme tokens (`--editor`, `--background`, `--sidebar`, `--panel`, `--overlay`, `--border`, `--accent`).",
+  "commands": [
+    {
+      "id": "open-studio",
+      "title": "Open Background Studio",
+      "actions": [
+        { "type": "openWebview", "webview": "studio" }
+      ]
+    },
+    {
+      "id": "set-hex",
+      "title": "Set Background from Hex Color…",
+      "actions": [
+        {
+          "type": "script",
+          "input": "prompt",
+          "output": "setAppearance",
+          "source": "(text) => { const raw = text.trim().replace(/^#/, ''); if (!/^[0-9a-fA-F]{6}$/.test(raw)) throw new Error('Enter a 6-digit hex color like #161822'); const r = parseInt(raw.slice(0, 2), 16), g = parseInt(raw.slice(2, 4), 16), b = parseInt(raw.slice(4, 6), 16); const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255; const isLight = lum > 0.55; const clamp = (n) => Math.max(0, Math.min(255, Math.round(n))); const step = (d) => '#' + [r + d, g + d, b + d].map((v) => clamp(v).toString(16).padStart(2, '0')).join(''); const bg = '#' + raw.toLowerCase(); const dir = isLight ? -1 : 1; return JSON.stringify({ base: isLight ? 'light' : 'dark', colors: { background: step(-4 * dir), sidebar: step(-2 * dir), panel: step(-2 * dir), editor: bg, overlay: step(8 * dir), hover: step(12 * dir), active: step(18 * dir), border: step(22 * dir), 'control-border': step(32 * dir), 'line-active': step(6 * dir) } }); }"
+        }
+      ]
+    },
+    {
+      "id": "theme-settings",
+      "title": "Open Theme Settings",
+      "actions": [
+        { "type": "openSettings", "search": "colorTheme" }
+      ]
+    }
+  ],
+  "keybindings": [
+    {
+      "command": "open-studio",
+      "key": "ctrl+alt+b",
+      "mac": "cmd+alt+b"
+    }
+  ],
+  "menus": {
+    "editor": [
+      { "command": "open-studio", "label": "Open Background Studio" }
+    ]
+  },
+  "statusBar": [
+    { "label": "BG Studio", "command": "open-studio" }
+  ],
+  "webviews": [
+    {
+      "id": "studio",
+      "title": "Background Studio",
+      "html": "<style>.wrap{max-width:760px;margin:0 auto;padding:24px;display:flex;flex-direction:column;gap:20px}h1{margin:0;font-size:18px}p{margin:4px 0 0;color:var(--text-secondary)}button{background:var(--sidebar);color:var(--text-primary);border:1px solid var(--border);border-radius:3px;padding:6px 12px;cursor:pointer;font-size:12px}button:hover{background:var(--hover)}button.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}.card{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:4px;background:var(--sidebar);cursor:pointer}.card:hover{background:var(--hover)}.swatch{width:24px;height:24px;border-radius:3px;border:1px solid var(--border);flex:none}.row{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--border)}.rows{border:1px solid var(--border);border-radius:4px;background:var(--sidebar)}.picker{display:flex;align-items:center;gap:8px}input[type=color]{width:32px;height:26px;border:1px solid var(--border);background:none;border-radius:3px;cursor:pointer}input[type=text]{width:84px;background:var(--editor);color:var(--text-primary);border:1px solid var(--border);border-radius:3px;padding:4px 6px;font-family:monospace;font-size:12px}.actions{display:flex;gap:8px;flex-wrap:wrap}</style><div class='wrap'><div><h1>Background Studio</h1><p>Click a preset or adjust any surface color below to restyle Marrow live.</p></div><div><h2 style='font-size:12px;color:var(--text-secondary);margin:0 0 8px'>Presets</h2><div class='grid' id='presets'></div></div><div><h2 style='font-size:12px;color:var(--text-secondary);margin:0 0 8px'>Custom surfaces</h2><div class='rows' id='controls'></div></div><div class='actions'><button class='primary' id='apply'>Apply Custom Colors</button><button id='reset'>Restore Marrow Theme</button></div></div><script>const marrow=acquireMarrowApi();const PRESETS=[{name:'Midnight Slate',base:'dark',editor:'#161822',background:'#12141e',sidebar:'#141620',panel:'#141620',overlay:'#1e202a',border:'#2c2e38',accent:'#79c0ff'},{name:'Deep Forest',base:'dark',editor:'#101b17',background:'#0c1512',sidebar:'#0e1814',panel:'#0e1814',overlay:'#172620',border:'#233830',accent:'#6ee7b7'},{name:'Warm Charcoal',base:'dark',editor:'#1c1917',background:'#161412',sidebar:'#191614',panel:'#191614',overlay:'#26221f',border:'#36302c',accent:'#f59e0b'},{name:'Plum Dusk',base:'dark',editor:'#1b1526',background:'#15101e',sidebar:'#181222',panel:'#181222',overlay:'#241c33',border:'#352a4a',accent:'#c084fc'},{name:'Paper Cream',base:'light',editor:'#f8f5ee',background:'#eee9de',sidebar:'#f3efe6',panel:'#f3efe6',overlay:'#ffffff',border:'#d9d2c5',accent:'#2563eb'}];const FIELDS=[['editor','Editor background'],['background','Title, activity & status bar'],['sidebar','Side bar'],['panel','Bottom panel'],['overlay','Menus & dialogs'],['border','Borders'],['accent','Accent color']];let state={...PRESETS[0]};function renderControls(){const box=document.getElementById('controls');box.innerHTML='';for(const [key,label] of FIELDS){const row=document.createElement('div');row.className='row';row.innerHTML='<span>'+label+'</span><div class=\"picker\"><input type=\"color\" value=\"'+state[key]+'\"><input type=\"text\" value=\"'+state[key]+'\"></div>';const [c,t]=row.querySelectorAll('input');c.oninput=()=>{state[key]=c.value;t.value=c.value;};t.onchange=()=>{if(/^#[0-9a-f]{6}$/i.test(t.value.trim())){state[key]=t.value.trim();c.value=state[key];}};box.appendChild(row);}}function applyState(){const colors={};for(const [k] of FIELDS)colors[k]=state[k];marrow.postMessage({type:'setAppearance',appearance:{base:state.base,colors}});}const pBox=document.getElementById('presets');for(const p of PRESETS){const card=document.createElement('button');card.className='card';card.innerHTML='<span class=\"swatch\" style=\"background:'+p.editor+'\"></span><span>'+p.name+'</span>';card.onclick=()=>{state={...p};renderControls();applyState();};pBox.appendChild(card);}document.getElementById('apply').onclick=applyState;document.getElementById('reset').onclick=()=>marrow.postMessage({type:'resetAppearance'});renderControls();</script>"
+    }
+  ],
+  "settings": [
+    {
+      "id": "editor-bg",
+      "title": "Editor background",
+      "description": "Main code editor surface.",
+      "type": "color",
+      "default": "#161822",
+      "themeColor": "editor"
+    },
+    {
+      "id": "chrome-bg",
+      "title": "Title, activity, and status bar",
+      "description": "Outer workbench chrome.",
+      "type": "color",
+      "default": "#12141e",
+      "themeColor": "background"
+    },
+    {
+      "id": "sidebar-bg",
+      "title": "Side bar background",
+      "description": "Explorer, Search, Git, and Plugins side bar.",
+      "type": "color",
+      "default": "#141620",
+      "themeColor": "sidebar"
+    },
+    {
+      "id": "panel-bg",
+      "title": "Bottom panel background",
+      "description": "Terminal, Problems, and Output panel.",
+      "type": "color",
+      "default": "#141620",
+      "themeColor": "panel"
+    },
+    {
+      "id": "overlay-bg",
+      "title": "Menus and dialogs",
+      "description": "Command Palette, context menus, and dialogs.",
+      "type": "color",
+      "default": "#1e202a",
+      "themeColor": "overlay"
+    },
+    {
+      "id": "border-color",
+      "title": "Borders",
+      "description": "Dividers between panes and panels.",
+      "type": "color",
+      "default": "#2c2e38",
+      "themeColor": "border"
+    },
+    {
+      "id": "accent-color",
+      "title": "Accent color",
+      "description": "Active tab bar, focus rings, and primary buttons.",
+      "type": "color",
+      "default": "#79c0ff",
+      "themeColor": "accent"
+    }
+  ],
+  "appearance": {
+    "base": "dark",
+    "colors": {
+      "background": "#12141e",
+      "sidebar": "#141620",
+      "panel": "#141620",
+      "editor": "#161822",
+      "overlay": "#1e202a",
+      "hover": "#22242e",
+      "active": "#282a34",
+      "border": "#2c2e38",
+      "control-border": "#363842",
+      "line-active": "#1c1e28",
+      "accent": "#79c0ff"
+    }
+  }
+}

@@ -73,7 +73,11 @@ export function MarkdownView({ group, file }: ViewProps) {
       if (target?.kind === "web") run(() => openUrl(target.address));
       else if (target?.kind === "heading") {
         element.querySelector(`[data-heading="${CSS.escape(target.name)}"]`)?.scrollIntoView();
-      } else if (target) openLinked(resolve(target.path, path));
+      } else if (target) {
+        const targetFile = resolve(target.path, path);
+        const boundary = projectRoot() ?? parentOf(path);
+        if (isInside(targetFile, boundary)) openLinked(targetFile);
+      }
     };
     element.addEventListener("click", onClick);
     element.addEventListener("auxclick", onClick);
