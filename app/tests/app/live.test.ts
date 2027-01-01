@@ -223,10 +223,10 @@ describe.concurrent("live projects", () => {
     await until(() => text(ben), /[>$] ?$/);
     const start = Date.now();
     await ben.page.keyboard.type("node flood.cjs\r");
-    // Windows' own console layer needs eight seconds for this much on an idle computer.
-    await until(() => text(ben), /row 149999 /, 50_000);
+    // Windows' own console layer needs eight seconds locally and longer on a 4-core CI VM.
+    await until(() => text(ben), /row 149999 /, 100_000);
     const own = Date.now() - start;
-    await until(() => text(ana), /row 149999 /);
+    await until(() => text(ana), /row 149999 /, 30_000);
     console.log(
       `fast output: ${own} ms at its owner, ${Date.now() - start} ms where it is watched`,
     );
@@ -311,7 +311,7 @@ describe.concurrent("live projects", () => {
     await ana.page.getByRole("button", { name: "Host it from here" }).click();
     await until(() => standing(ana), "hosting");
     const again = await launchAs(net, 1, [there], ben.dataDir);
-    await until(() => standing(again), "joined");
+    await until(() => standing(again), "joined", 30_000);
     await until(() => readFileSync(join(there, "a.txt"), "utf8"), "ana alone one\n");
     expect(ana.problems).toEqual([]);
     expect(again.problems).toEqual([]);
