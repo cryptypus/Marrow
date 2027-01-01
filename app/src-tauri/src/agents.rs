@@ -607,6 +607,32 @@ pub fn ai_models(all: All<'_>, model: Model) -> Result<Vec<String>> {
     models::known(&model, &*all.keys)
 }
 
+#[tauri::command]
+pub async fn ai_local_start(
+    local: State<'_, marrow_host::local_models::LocalModels>,
+) -> Result<()> {
+    local.start().await
+}
+
+#[tauri::command(async)]
+pub fn ai_local_stop(local: State<'_, marrow_host::local_models::LocalModels>) {
+    local.stop();
+}
+
+#[tauri::command]
+pub async fn ai_local_download(
+    local: State<'_, marrow_host::local_models::LocalModels>,
+    size: marrow_host::local_models::Size,
+    events: Channel<marrow_host::local_models::Progress>,
+) -> Result<String> {
+    local
+        .download(size, |update| {
+            let _ = events.send(update);
+        })
+        .await
+        .map(str::to_owned)
+}
+
 /// `by` is `words` or `meaning`.
 #[tauri::command(async)]
 pub fn index_search(

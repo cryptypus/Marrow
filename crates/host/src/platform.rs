@@ -218,6 +218,20 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
     env::split_paths(variable("PATH")?).find_map(|dir| with_ending(&dir.join(name)))
 }
 
+/// Finds Ollama even if the desktop app was opened before its installer changed PATH.
+pub fn ollama_program() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let installed = env::var_os("LOCALAPPDATA")
+        .map(|root| PathBuf::from(root).join("Programs/Ollama/ollama.exe"));
+    #[cfg(target_os = "macos")]
+    let installed = Some(PathBuf::from(
+        "/Applications/Ollama.app/Contents/Resources/ollama",
+    ));
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let installed = None::<PathBuf>;
+    find_program("ollama").or_else(|| installed.filter(|path| path.is_file()))
+}
+
 #[cfg(windows)]
 fn with_ending(path: &Path) -> Option<PathBuf> {
     const ENDINGS: [&str; 4] = ["exe", "com", "cmd", "bat"];

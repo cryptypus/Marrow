@@ -10,7 +10,7 @@ import { messageOf } from "../host/bridge";
 import type { ModelSetting, SettingKey } from "../settings/schema";
 import { confirmDone, run } from "../stores/notifications";
 import { ask, askText } from "../stores/overlay";
-import { changeSetting, setting, useSetting } from "../stores/settings";
+import { changeSetting, setting, useSetting, useSettings } from "../stores/settings";
 import { copy } from "../utils/copy";
 import { useScrollMemory } from "../utils/scrollMemory";
 import { ActionsPart } from "./ActionsPart";
@@ -19,6 +19,7 @@ import { MemoryPart } from "./MemoryPart";
 import { RolesPart } from "./RolesPart";
 import { PROGRAMS, type ProgramId, startProgram } from "./actions";
 import { refreshAgents, useAgents } from "./store";
+import { useLocalModels } from "./localModels";
 
 /** Where the page scrolls to when it is opened for something. */
 export const useAiPage = create<{ part: string | undefined }>()(() => ({ part: undefined }));
@@ -112,6 +113,7 @@ function Models() {
   const names = Object.keys(models);
   return (
     <Part id="models" title="Models">
+      <LocalModels />
       <p className="mb-2 text-secondary">Keys are stored in your system keychain.</p>
       <ul className="divide-y divide-border border-y border-border">
         {names.map((name) => (
@@ -136,6 +138,50 @@ function Models() {
         </div>
       )}
     </Part>
+  );
+}
+
+function LocalModels() {
+  const { model, progress, error } = useLocalModels();
+  const locked = useSettings((state) => state.locked);
+  const percent =
+    progress?.total && progress.completed !== null
+      ? Math.min(100, Math.floor((100 * progress.completed) / progress.total))
+      : undefined;
+  return (
+    <section aria-label="Local models" className="mb-4 space-y-2 rounded border border-border p-3">
+      <h3 className="font-semibold">Local models</h3>
+      <p className="text-secondary">
+        Download a free coding model and use it in chat. Requires Ollama.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="button button-primary"
+          disabled={model !== undefined || locked}
+          onClick={() => runCommand("marrow.ai.downloadLocalModel")}
+        >
+          Download local model
+        </button>
+        <button type="button" className="button" onClick={() => runCommand("marrow.ai.getOllama")}>
+          Get Ollama
+        </button>
+      </div>
+      {model && (
+        <p role="status" className="flex items-center gap-2 text-secondary">
+          <LoaderCircle size={14} className="motion-safe:animate-spin" />
+          <span>
+            {model}. {progress?.status ?? "Preparing download"}
+            {percent === undefined ? "" : ` (${percent}% of current file)`}
+          </span>
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="text-critical">
+          {error}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -540,10 +586,7 @@ function AntigravityAllow() {
 
   useEffect(() => {
     let isCurrent = true;
-    Promise.all([
-      agentHost.plan("antigravity-allow"),
-      agentHost.plan("antigravity-disallow"),
-    ]).then(
+    Promise.all([agentHost.plan("antigravity-allow"), agentHost.plan("antigravity-disallow")]).then(
       ([allow, remove]) => {
         if (!isCurrent) return;
         setAllowPlan(allow);
@@ -581,9 +624,7 @@ function AntigravityAllow() {
     <div className="mt-3 space-y-2 border-t border-border pt-3">
       <p className="font-semibold">Allow all Marrow MCP tool calls (Antigravity CLI)</p>
       <p className="text-xs text-secondary wrap-anywhere">
-        {allowPlan.isDone
-          ? "Marrow tools are allowed without prompts in"
-          : "Adds mcp(marrow/*) to"}{" "}
+        {allowPlan.isDone ? "Marrow tools are allowed without prompts in" : "Adds mcp(marrow/*) to"}{" "}
         {file && <span className="data select-text">{file}</span>}. Other MCP servers stay
         unchanged. In Antigravity desktop, set this under Settings → Permissions → MCP tools.
       </p>

@@ -14,6 +14,7 @@ import { addFact } from "../agents/memory";
 import { useGit } from "../git/store";
 import { startTeam } from "../agents/team";
 import { isAiOn, review, toReview, trustChanged, useAgents } from "../agents/store";
+import { registerLocalModelCommands } from "../agents/localModels";
 import { setUpPrompt } from "../agents/setUpPrompt";
 import { openDocument } from "../documents/documents";
 import { activeCodeEditor } from "../editors/active";
@@ -38,6 +39,7 @@ const openPage = (part?: string) => {
 };
 
 export function registerAgentCommands(showView: (view: "agents") => void) {
+  registerLocalModelCommands();
   registerCommands("AI", {
     "marrow.ai.turnOn": {
       title: "Turn On Agents and AI",
@@ -57,12 +59,6 @@ export function registerAgentCommands(showView: (view: "agents") => void) {
       title: "Models and Set-Up",
       enabled: isAiOn,
       run: () => openPage("models"),
-    },
-    "workbench.action.showAllSymbols": {
-      title: "Go to Symbol in Project…",
-      keys: "mod+t",
-      enabled: isOn,
-      run: openPalette("#"),
     },
     "marrow.index.search": {
       title: "Search the Index…",
@@ -188,14 +184,22 @@ export function registerAgentCommands(showView: (view: "agents") => void) {
       addToChat({ label: `Terminal ${name}`, path: null, text });
     },
   });
-  for (const section of ["tasks", "finished", "messages", "review", "kept", "directors", "agents"]) {
+  for (const section of [
+    "tasks",
+    "finished",
+    "messages",
+    "review",
+    "kept",
+    "directors",
+    "agents",
+  ]) {
     const part = "agents." + section;
     registerCommand("marrow.toggle." + part, {
       category: "Agents",
       title: "Toggle Section",
       hidden: true,
       enabled: isOn,
-      run: () => useFolded.setState(state => ({ [part]: !state[part] })),
+      run: () => useFolded.setState((state) => ({ [part]: !state[part] })),
     });
   }
   registerCommand("marrow.agents.dismiss", {
@@ -203,7 +207,9 @@ export function registerAgentCommands(showView: (view: "agents") => void) {
     title: "Dismiss Finished Item",
     hidden: true,
     enabled: isOn,
-    run: (key) => { if (key) setDismissed(projectRoot(), key); },
+    run: (key) => {
+      if (key) setDismissed(projectRoot(), key);
+    },
   });
   registerCommands("Agents", {
     "marrow.agents.restoreFinished": {
@@ -240,7 +246,11 @@ export function registerAgentCommands(showView: (view: "agents") => void) {
       },
     },
     "marrow.agents.newTask": { title: "New Task…", enabled: isOn, run: newTask },
-    "marrow.agents.stopAll": { title: "Force Stop All My Agents", enabled: isOn, run: stopAllAgents },
+    "marrow.agents.stopAll": {
+      title: "Force Stop All My Agents",
+      enabled: isOn,
+      run: stopAllAgents,
+    },
     "marrow.agents.forceStopChat": {
       title: "Force Stop the Current Chat",
       enabled: () => useChat.getState().talk?.isBusy === true,

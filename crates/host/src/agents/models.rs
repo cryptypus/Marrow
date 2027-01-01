@@ -70,12 +70,13 @@ impl Model {
     }
 
     fn is_local(&self) -> bool {
-        self.url.as_deref().is_some_and(|url| {
-            let host = url.split("//").nth(1).unwrap_or(url);
-            ["localhost", "127.0.0.1", "[::1]"]
-                .iter()
-                .any(|local| host.starts_with(local))
-        })
+        self.url
+            .as_deref()
+            .and_then(|url| reqwest::Url::parse(url).ok())
+            .is_some_and(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+            })
     }
 }
 
@@ -504,16 +505,24 @@ fn openai_messages(request: &Request) -> Vec<Value> {
     messages
 }
 
-fn web() -> Result<&'static reqwest::Client> {
+fn web(local: bool) -> Result<&'static reqwest::Client> {
     static CLIENT: OnceLock<std::result::Result<reqwest::Client, String>> = OnceLock::new();
-    CLIENT
+    static LOCAL: OnceLock<std::result::Result<reqwest::Client, String>> = OnceLock::new();
+    let cache = if local { &LOCAL } else { &CLIENT };
+    cache
         .get_or_init(|| {
-            reqwest::Client::builder()
+            let client = reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(15))
                 // Local models may think for long before they begin.
-                .read_timeout(Duration::from_secs(600))
-                .build()
-                .map_err(|error| error.to_string())
+                .read_timeout(Duration::from_secs(600));
+            let client = if local {
+                client
+                    .no_proxy()
+                    .redirect(reqwest::redirect::Policy::none())
+            } else {
+                client
+            };
+            client.build().map_err(|error| error.to_string())
         })
         .as_ref()
         .map_err(Error::unknown)
@@ -525,11 +534,12 @@ fn openai(
     method: reqwest::Method,
     path: &str,
 ) -> Result<reqwest::RequestBuilder> {
-    if key.is_none() && !model.is_local() {
+    let local = model.is_local();
+    if key.is_none() && !local {
         return Err(no_key(model));
     }
     let base = model.url.as_deref().unwrap_or(OPENAI).trim_end_matches('/');
-    let mut request = web()?.request(method, format!("{base}/{path}"));
+    let mut request = web(local)?.request(method, format!("{base}/{path}"));
     if let Some(key) = key {
         request = request.bearer_auth(key);
     }

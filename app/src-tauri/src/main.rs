@@ -107,6 +107,7 @@ fn main() -> ExitCode {
         .manage(windows)
         .manage(projects)
         .manage(agents)
+        .manage(marrow_host::local_models::LocalModels::default())
         .manage(tray::Shown::default())
         .setup(move |app| Ok(windows::open_first(app.handle(), &arguments)?))
         .on_window_event(|window, event| match event {
@@ -129,6 +130,7 @@ fn main() -> ExitCode {
                     code: None, api, ..
                 } if live::keeps_running(&app.state::<LiveProjects>()) => api.prevent_exit(),
                 RunEvent::Exit => {
+                    app.state::<marrow_host::local_models::LocalModels>().stop();
                     app.state::<Sessions>().end_all();
                     app.state::<Agents>().close();
                     app.state::<LiveProjects>().close();

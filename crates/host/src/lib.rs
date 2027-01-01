@@ -11,6 +11,7 @@ pub mod error;
 pub mod files;
 pub mod index;
 pub mod live;
+pub mod local_models;
 pub mod platform;
 pub mod process;
 pub mod search;

@@ -3,6 +3,13 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { channel } from "./bridge";
 
+export type LocalModelSize = "small" | "large";
+export interface LocalModelProgress {
+  status: string;
+  completed: number | null;
+  total: number | null;
+}
+
 export type Mood = "working" | "waiting" | "asking" | "paused" | "stopped" | "gone";
 
 export interface AgentInfo {
@@ -493,6 +500,10 @@ export const agentHost = {
   /** Which model reads the project for search by meaning. None ends it. */
   indexModel: (model: Model | null) => invoke<void>("index_model", { model }),
   models: (model: Model) => invoke<string[]>("ai_models", { model }),
+  startLocalModelServer: () => invoke<void>("ai_local_start"),
+  stopLocalModelServer: () => invoke<void>("ai_local_stop"),
+  downloadLocalModel: (size: LocalModelSize, listen: (progress: LocalModelProgress) => void) =>
+    invoke<string>("ai_local_download", { size, events: channel(listen) }),
   /** Starts the servers in the list and ends others. Resolves to the tools of each, or why not. */
   servers: (servers: Record<string, ToolServer>) =>
     invoke<Record<string, { Ok: string[] } | { Err: string }>>("ai_servers", { servers }),
