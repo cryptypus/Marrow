@@ -22,7 +22,7 @@ waits for WebView2 to release the profile before reuse. If the runner cannot
 connect, the error includes the endpoint and the last Playwright connection error.
 
 ### Windows SmartScreen warns about an unrecognised app
-The release installer (`Marrow_0.1.2_x64-setup.exe`) is not code-signed yet. Click **More info → Run anyway** after verifying the SHA-256 checksum against the release.
+The release installer (`Marrow_0.1.3_x64-setup.exe`) is not code-signed yet. Click **More info → Run anyway** after verifying the SHA-256 checksum against the release.
 
 ### Corrupted settings or broken window layout
 - Marrow never overwrites a `settings.json` it cannot parse; invalid settings are highlighted directly in the file and ignored until fixed.
