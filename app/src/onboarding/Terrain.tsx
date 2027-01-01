@@ -485,8 +485,9 @@ export const Terrain = forwardRef<TerrainHandle, TerrainProps>(function Terrain(
     };
 
     const rebuild = () => {
-      const cssW = Math.max(320, window.innerWidth);
-      const cssH = Math.max(240, window.innerHeight);
+      const box = canvas.parentElement;
+      const cssW = Math.max(320, box?.clientWidth || window.innerWidth);
+      const cssH = Math.max(240, box?.clientHeight || window.innerHeight);
       const mobile = cssW <= 760;
       const scale = mobile ? 2 : 3;
       const w = Math.ceil(cssW / scale);
@@ -565,6 +566,8 @@ export const Terrain = forwardRef<TerrainHandle, TerrainProps>(function Terrain(
       targetPointerX = 0;
     };
 
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(rebuild) : undefined;
+    if (canvas.parentElement) ro?.observe(canvas.parentElement);
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerleave", onLeave);
     window.addEventListener("resize", rebuild);
@@ -573,6 +576,7 @@ export const Terrain = forwardRef<TerrainHandle, TerrainProps>(function Terrain(
 
     return () => {
       cancelAnimationFrame(rafId);
+      ro?.disconnect();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerleave", onLeave);
       window.removeEventListener("resize", rebuild);

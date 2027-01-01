@@ -106,6 +106,7 @@ export function SetUp() {
   const [exiting, setExiting] = useState(false);
   const [done, setDone] = useState(false);
 
+  const rootRef = useRef<HTMLDivElement>(null);
   const terrainRef = useRef<TerrainHandle>(null);
 
   const dismissIntro = useCallback(() => {
@@ -161,6 +162,15 @@ export function SetUp() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (exiting) return;
+      const target = event.target as HTMLElement | null;
+      const inField =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.isContentEditable;
+      if (inField) return;
+      // Only handle keys when focus is inside the onboarding view or on the document body.
+      const inside = target === document.body || (target !== null && rootRef.current?.contains(target));
+      if (!inside) return;
       if (introState !== "gone") {
         if (event.key === "Enter" || event.key === " " || event.key === "Escape") {
           event.preventDefault();
@@ -168,7 +178,7 @@ export function SetUp() {
         }
         return;
       }
-      if (event.key === "Enter" && document.activeElement?.tagName !== "INPUT") {
+      if (event.key === "Enter") {
         event.preventDefault();
         if (step === LAST_STEP) finish();
         else go(step + 1);
@@ -205,7 +215,7 @@ export function SetUp() {
           : "bg-secondary";
 
   return (
-    <div className={`marrow-onboarding${done ? " done" : ""}`}>
+    <div ref={rootRef} className={`marrow-onboarding${done ? " done" : ""}`}>
       <Terrain ref={terrainRef} zooming={exiting} />
 
       {introState !== "gone" && (
