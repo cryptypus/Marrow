@@ -393,7 +393,7 @@ describe.concurrent("live projects", () => {
     );
     const { there, ana, ben } = await twoPeople(files);
     await run(ben, "workbench.view.explorer");
-    await ben.page.getByRole("treeitem", { name: "part29" }).waitFor();
+    await ben.page.getByRole("treeitem", { name: "part0", exact: true }).waitFor();
     await open(ben, join(there, "part29/file2999.txt"));
     await until(() => textOf(ben, "file2999.txt"), files["part29/file2999.txt"]);
     await until(async () => (await live(ben))?.project?.progress.missing, 0);

@@ -193,7 +193,7 @@ describe("AI in the menus", { concurrent: true, timeout: 120_000 }, () => {
     await box.getByRole("textbox", { name: "Message" }).fill("say that it ran");
     await box.getByRole("textbox", { name: "Message" }).press("Enter");
     await box.getByRole("button", { name: "Put it in the terminal" }).click();
-    await until(words, /echo it-ran ?$/);
+    await until(words, /echo it-ran\s*$/);
     expect(JSON.stringify(model.asked[0])).toContain("say that it ran");
     await app.close();
   });
