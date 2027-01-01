@@ -12,16 +12,19 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
+  LockOpen,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 
 import type { BackupTrigger } from "../host/bridge";
 import { IconButton } from "../components/IconButton";
+import { runCommand } from "../commands/registry";
 import type { ViewProps } from "../components/Sidebar";
 import { useLive } from "../live/store";
 import { run } from "../stores/notifications";
 import { projectRoot } from "../stores/project";
+import { useSetting, useSettings } from "../stores/settings";
 import { menuFor } from "../menus/registry";
 import { Menu } from "../components/Menu";
 import {
@@ -30,7 +33,6 @@ import {
   addTailscaleDestination,
   compareSnapshotFile,
   createSnapshotNow,
-  ENCRYPTION_KEY_WARNING,
   inspectSnapshot,
   refreshSnapshots,
   removeDestination,
@@ -50,6 +52,9 @@ const REASONS: Record<BackupTrigger, string> = {
 
 export function BackupsView({ tools }: ViewProps) {
   const { snapshots, destinations, selectedId, diffs, busy, lastError, passphrase } = useBackups();
+  const automatic = useSetting("marrow.backups.enabled");
+  const settingsLocked = useSettings((state) => state.locked);
+  const locking = passphrase !== "";
   const tailscalePeers = useLive((state) => state.network?.peers);
   const ownPeers = useMemo(
     () => (tailscalePeers ?? []).filter((p) => p.isOwnDevice && p.ips.length > 0),
@@ -119,21 +124,48 @@ export function BackupsView({ tools }: ViewProps) {
         {busy ? "Creating snapshot…" : "Create snapshot now"}
       </button>
 
-      {/* Off-device Encryption Passphrase */}
-      <section className="mb-3 rounded-[3px] border border-border p-2.5 text-xs">
-        <div className="flex items-center gap-1.5 font-semibold">
-          <Lock size={12} className="text-accent" />
-          Off-device encryption
+      <section
+        aria-label="Backup controls"
+        className="mb-3 divide-y divide-border rounded-[3px] border border-border text-xs"
+      >
+        <div className="flex items-center justify-between gap-2 p-2.5">
+          <span className="font-semibold">Automatic backups</span>
+          <button
+            type="button"
+            role="switch"
+            aria-label="Automatic backups"
+            aria-checked={automatic}
+            disabled={settingsLocked}
+            className="button min-w-11"
+            onClick={() => runCommand("marrow.backups.toggleAutomatic")}
+          >
+            {automatic ? "On" : "Off"}
+          </button>
         </div>
-        <p className="mt-1 text-[11px] leading-relaxed text-secondary">{ENCRYPTION_KEY_WARNING}</p>
-        <input
-          type="password"
-          aria-label="Backup encryption passphrase"
-          placeholder="Passphrase for off-device backups"
-          className="field mt-2 w-full text-xs"
-          value={passphrase}
-          onChange={(e) => useBackups.setState({ passphrase: e.target.value })}
-        />
+        <div className="flex items-center justify-between gap-2 p-2.5">
+          <div>
+            <div className="font-semibold">Off-device encryption</div>
+            <p role="status" className={locking ? "text-added" : "text-secondary"}>
+              {locking ? "Locking on for this session" : "Passphrase needed"}
+            </p>
+          </div>
+          <IconButton
+            label={locking ? "Change backup passphrase" : "Set backup passphrase"}
+            icon={locking ? Lock : LockOpen}
+            disabled={busy}
+            onClick={() => runCommand("marrow.backups.setPassphrase")}
+          />
+        </div>
+        {locking && (
+          <button
+            type="button"
+            className="button m-2"
+            disabled={busy}
+            onClick={() => runCommand("marrow.backups.forgetPassphrase")}
+          >
+            Forget passphrase
+          </button>
+        )}
       </section>
 
       {/* Extra Backup Destinations */}

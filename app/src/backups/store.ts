@@ -15,14 +15,14 @@ import {
 } from "../host/bridge";
 import { useEditors } from "../stores/editors";
 import { confirmDone, notify } from "../stores/notifications";
-import { ask } from "../stores/overlay";
+import { ask, askText } from "../stores/overlay";
 import { projectRoot } from "../stores/project";
 import { setting } from "../stores/settings";
 import { loadTree } from "../stores/tree";
 import { join } from "../utils/paths";
 
-export const ENCRYPTION_KEY_WARNING =
-  "Marrow never stores your backup passphrase or keeps a recovery copy. If you lose this passphrase, encrypted off-device backups cannot be decrypted or restored.";
+const ENCRYPTION_KEY_WARNING =
+  "Keep a copy of this passphrase somewhere safe. Marrow holds it in memory for this session and cannot recover encrypted copies if you lose it.";
 
 interface BackupsState {
   snapshots: SnapshotMeta[];
@@ -67,6 +67,29 @@ export const useBackups = create<BackupsState>()(() => ({
   lastError: null,
   passphrase: "",
 }));
+
+export async function setBackupPassphrase() {
+  const passphrase = await askText({
+    title: "Set backup passphrase",
+    description: ENCRYPTION_KEY_WARNING,
+    value: "",
+    secret: true,
+    action: "Continue",
+  });
+  if (passphrase === undefined) return;
+  const confirm = await askText({
+    title: "Confirm backup passphrase",
+    value: "",
+    secret: true,
+    check: (value) => (value === passphrase ? undefined : "Passphrases do not match."),
+    action: "Turn on locking",
+  });
+  if (confirm === passphrase) useBackups.setState({ passphrase });
+}
+
+export function forgetBackupPassphrase() {
+  useBackups.setState({ passphrase: "" });
+}
 
 let scheduleTimer: ReturnType<typeof setInterval> | undefined;
 
