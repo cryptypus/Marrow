@@ -4,6 +4,7 @@ dist/
 app/src-tauri/gen/
 .vscode/
 /*.exe
+design/options/
 
 *.md
 *.MD
