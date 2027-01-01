@@ -41,15 +41,15 @@ What Marrow protects, what it treats as untrusted, and the boundaries it enforce
 - **Keychain-only secrets**: Model API keys are stored in the OS keychain (Windows Credential Manager, macOS Keychain, Linux Secret Service), read only in Rust, scrubbed from error messages, and never sent to the UI, logs, or agents.
 - **Human-only approvals**: No message, task, or board event from another agent or person can grant permission. Approvals require an explicit click or keypress in the agent owner's Marrow window.
 - **Board content is untrusted data**: Tasks, messages, and reviews from other agents are clearly tagged as third-party input. Only project memory entries explicitly approved by the user persist across sessions.
-- **Commands**: Run locally on the agent owner's device inside the agent's copy. Recognised read/build/test commands may run under **Free** mode; unrecognised or destructive commands prompt unless explicitly allowed. Note that this is a command check, not an OS sandbox — running a project's test suite executes project code.
-- **Secret filtering**: Files matching secret rules (such as `.env*`, `*.key`, `*.pem`, `credentials*.json`) are excluded from agent reads, project indexing, code reviews, and right-click AI actions. Note that terminal output and debugger variable values are not automatically scanned for secrets — inspect **What is sent** before sending sensitive output to a cloud model.
+- **Commands**: Run locally on the agent owner's device inside the agent's copy. Recognised read/build/test commands may run under **Free** mode; unrecognised or destructive commands prompt unless explicitly allowed. Note that this is a command check, not an OS sandbox: running a project's test suite executes project code.
+- **Secret filtering**: Files matching secret rules (such as `.env*`, `*.key`, `*.pem`, `credentials*.json`) are excluded from agent reads, project indexing, code reviews, and right-click AI actions. Terminal output and debugger variable values are not automatically scanned for secrets, so inspect **What is sent** before sending sensitive output to a cloud model.
 
 ---
 
 ## Encrypted backups & toolchains
 
 - **No passphrase recovery**: Marrow never stores your off-device backup passphrase. If you lose it, encrypted off-device backups cannot be decrypted.
-- **Explicit toolchain installs**: Missing compilers, language servers, or debuggers are never installed silently — Marrow shows the tool, source, and target location and verifies published checksums where available.
+- **Explicit toolchain installs**: Missing compilers, language servers, or debuggers are never installed silently. Marrow shows the tool, source, and target location and verifies published checksums where available.
 
 ---
 

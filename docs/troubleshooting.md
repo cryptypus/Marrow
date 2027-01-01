@@ -99,7 +99,7 @@ Marrow uses your installed `git` and its configured credential helper; it never 
 ### Commit fails or branch switch is refused
 - Open **Output** (`Ctrl+Shift+U`) and choose the **Git** channel to view exact hook or Git error output.
 - Your commit message is preserved when a commit fails.
-- Marrow never stashes local changes behind your back — commit, stage, or discard conflicting changes before switching branches.
+- Marrow never stashes local changes behind your back. Commit, stage, or discard conflicting changes before switching branches.
 
 ### Git badges or polling slow down a large repo
 Toggle Source Control off temporarily via the power button in the Source Control view or `marrow.git.toggle` (`git.enabled: false`).
@@ -123,7 +123,7 @@ The built-in debugger does not attach an interactive terminal to the debugged pr
 ## Backups
 
 ### Off-device backup fails (drive unmounted, Tailscale unreachable, or Git push rejected)
-Failures are never silent — check the error message and **Retry** action in the **Backups** view. Local snapshots continue independently even if an off-device destination is offline.
+Failures are never silent: check the error message and **Retry** action in the **Backups** view. Local snapshots continue independently even if an off-device destination is offline.
 
 ### Wrong or lost encryption passphrase
 Off-device backups are encrypted with XChaCha20-Poly1305 + Argon2id and Marrow does not store the passphrase. Without the original passphrase, encrypted off-device snapshots cannot be decrypted.
@@ -136,7 +136,7 @@ Off-device backups are encrypted with XChaCha20-Poly1305 + Argon2id and Marrow d
 Click the **Refresh Terminal** button in the terminal toolbar or run `marrow.terminal.refresh` from the command palette.
 
 ### A background dev server kept running after a crash
-Normal window closes and folder switches terminate child process trees automatically. If Marrow itself crashes on Windows, a detached background server may survive — stop it from Task Manager or your shell.
+Normal window closes and folder switches terminate child process trees automatically. If Marrow itself crashes on Windows, a detached background server may survive; stop it from Task Manager or your shell.
 
 ### Video or audio file won't play / large file opens as hex bytes
 - Media playback depends on codecs supported by your OS web view (e.g., WebView2 on Windows, WebKit on macOS/Linux). Unsupported files offer the raw byte viewer instead.

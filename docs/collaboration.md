@@ -1,6 +1,6 @@
 # Human & AI Collaboration
 
-Marrow is built around a single shared workspace where **humans and AI agents work side by side** — without cloud accounts, relays, or locked-in model providers.
+Marrow is built around a single shared workspace where **humans and AI agents work side by side**, without cloud accounts, relays, or locked-in model providers.
 
 ---
 
@@ -20,7 +20,7 @@ Live projects connect teammates directly over [Tailscale](https://tailscale.com)
 - Shared projects appear automatically under **Live → Servers** with their name, host, and active participants.
 - Click **Join** and choose whether to keep a local folder copy (under `live.folder`) or join with a temporary copy that Marrow cleans up when you leave.
 - The host approves each new person once using their verified Tailscale identity: **Let in (edit)**, **Look only (read-only)**, **Always**, or **Refuse**. Your own Tailscale devices are admitted automatically.
-- Joining never executes scripts, language servers, or tasks from the project — the joined folder stays untrusted until you explicitly trust it.
+- Joining never executes scripts, language servers, or tasks from the project. The joined folder stays untrusted until you explicitly trust it.
 
 ### Profiles
 
@@ -105,7 +105,7 @@ Configure models under **AI: Models and Set-Up**:
 - **Isolated working copies**: By default, each agent edits its own copy rather than mutating your live files directly. `node_modules` and `.venv` are linked rather than duplicated.
 - **One agent per file**: The first agent to edit or claim a file reserves it across every connected device until its work is accepted, rejected, or undone. People are never blocked.
 - **Human review**: When an agent calls `submit`, Marrow merges non-overlapping changes, runs the project check command if configured, and presents a diff by file or hunk to **Accept**, **Reject**, or **Send back** with feedback. Accepted edits are attributed to that agent and undoable in one step.
-- **Permissions**: Every agent runs under **Read only**, **Ask first**, or **Free** — controlled strictly by its owner on their own machine. Destructive commands (`rm`, `git push`, package installs) and unrecognised commands always prompt unless explicitly allowed.
+- **Permissions**: Every agent runs under **Read only**, **Ask first**, or **Free**, controlled strictly by its owner on their own machine. Destructive commands (`rm`, `git push`, package installs) and unrecognised commands always prompt unless explicitly allowed.
 
 ### Editor & project intelligence
 
