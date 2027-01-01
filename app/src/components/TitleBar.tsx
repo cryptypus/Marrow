@@ -45,7 +45,8 @@ export function TitleBar() {
   const mac = useProject((state) => state.boot.platform === "darwin");
   const narrow = useNarrow();
   const { sidebar, panel } = useShell((state) => state.layout);
-  const { position, history } = useEditors();
+  const position = useEditors((state) => state.position);
+  const history = useEditors((state) => state.history);
   return (
     <header
       data-tauri-drag-region

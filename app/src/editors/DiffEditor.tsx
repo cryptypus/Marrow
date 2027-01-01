@@ -8,11 +8,12 @@ import { openDocument, useDocuments, documentId } from "../documents/documents";
 import { textInGit } from "../git/actions";
 import { useGit } from "../git/store";
 import { host, messageOf } from "../host/bridge";
+import { useLive } from "../live/store";
 import { openFile } from "../stores/files";
 import type { Settings } from "../settings/schema";
 import { useSettings } from "../stores/settings";
 import { pathKey, relativeTo } from "../utils/paths";
-import { setActiveEditor } from "./active";
+import { activeCodeEditor, setActiveEditor } from "./active";
 import { EditorMenu } from "./EditorMenu";
 import { monaco } from "./monaco";
 import { editorOptions } from "./options";
@@ -48,11 +49,20 @@ export default function DiffEditor({ path, against, snapshotPath }: DiffEditorPr
   const container = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneDiffEditor>(null);
   const [problem, setProblem] = useState<string>();
-  const { inline } = useLook();
+  const inline = useLook((state) => state.inline);
   const settings = useSettings((state) => state.values);
-  const revision = useGit((state) => state.revision);
-  const top = useGit((state) => state.top);
-  const encoding = useDocuments((state) => state.all[documentId(path)]?.encoding);
+  const comparesGit = against === "commit" || against === "staged";
+  const revision = useGit((state) => (comparesGit ? state.revision : undefined));
+  const top = useGit((state) => (comparesGit ? state.top : undefined));
+  const id = documentId(path);
+  const encoding = useDocuments((state) => state.all[id]?.encoding);
+  const onDiskReadOnly = useDocuments((state) => state.all[id]?.readonly === true);
+  const shared = useDocuments((state) => state.all[id]?.live === true);
+  const mayOnlyLook = useLive(
+    ({ current, projects }) =>
+      shared && current !== undefined && projects[current]?.me.role === "viewer",
+  );
+  const readOnly = against === "commit" || onDiskReadOnly || mayOnlyLook;
 
   useEffect(() => {
     if (!container.current) return;
@@ -73,7 +83,7 @@ export default function DiffEditor({ path, against, snapshotPath }: DiffEditorPr
     });
     return () => {
       const model = created.getModel();
-      setActiveEditor(undefined);
+      if (activeCodeEditor() === created.getModifiedEditor()) setActiveEditor(undefined);
       created.dispose();
       model?.original.dispose();
       if (model?.modified.uri.scheme === "git") model.modified.dispose();
@@ -133,8 +143,14 @@ export default function DiffEditor({ path, against, snapshotPath }: DiffEditorPr
     editor.current?.updateOptions({
       ...diffOptions(settings),
       renderSideBySide: !inline,
+      readOnly,
+      readOnlyMessage: {
+        value: mayOnlyLook ? "The host lets you look, and not change anything." : "The file is read-only.",
+      },
     });
-  }, [settings, inline]);
+    // A new editor needs these options even when their values stayed the same.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies
+  }, [settings, inline, readOnly, mayOnlyLook, against, path]);
 
   const [left, right] = NAMES[against];
   return (

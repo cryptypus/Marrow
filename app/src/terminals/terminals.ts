@@ -69,6 +69,7 @@ interface Live {
   place?: IMarker | "end";
   /** Characters of output that it has drawn. */
   drawn: number;
+  cancelStartup?: () => void;
   /** Of a terminal of someone else, whose size counts. */
   size?: { cols: number; rows: number };
 }
@@ -235,6 +236,7 @@ function prepareTerminal(name: string, cwd: string): TerminalInfo {
 }
 
 function startFailed({ id, name }: TerminalInfo, error: unknown) {
+  live.get(id)?.cancelStartup?.();
   patchTerminal(id, { ended: messageOf(error) });
   live.get(id)?.xterm.write(`\r\n${name} could not be started: ${messageOf(error)}\r\n`);
 }
@@ -366,16 +368,22 @@ function start(id: number, program: TerminalProgram, first?: string) {
   /** Typed before the shell was ready. A shell throws away what comes too early. */
   let waiting: string[] | undefined = first ? [`${first}\r`] : [];
   let quiet: ReturnType<typeof setTimeout> | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   const send = (data: string) => run(() => host.writeTerminal(id, data));
-  const release = () => {
+  const cancel = () => {
     clearTimeout(quiet);
-    const early = waiting?.join("");
+    clearTimeout(deadline);
     waiting = undefined;
+  };
+  terminal.cancelStartup = cancel;
+  const release = () => {
+    const early = waiting?.join("");
+    cancel();
     if (early) send(early);
   };
   xterm.onData((data) => {
     if (waiting) waiting.push(data);
-    else send(data);
+    else if (useTerminals.getState().all[id]?.ended === undefined) send(data);
   });
   let unconfirmed = 0;
   const confirm = (count: number) => {
@@ -399,7 +407,9 @@ function start(id: number, program: TerminalProgram, first?: string) {
       if (useTerminals.getState().all[id]?.ended === undefined) run(tell);
     };
     const pid = await host.startTerminal(id, launch, (event) => {
+      if (live.get(id) !== terminal) return;
       if (event.event === "exit") {
+        cancel();
         ended(id, event.code);
         return;
       }
@@ -412,7 +422,12 @@ function start(id: number, program: TerminalProgram, first?: string) {
         confirm(event.data.length);
       });
     });
-    setTimeout(release, READY_MS);
+    if (live.get(id) !== terminal) {
+      // Closing can race with the host registering the newly started process.
+      void host.killTerminal(id).catch(() => undefined);
+      return pid;
+    }
+    if (waiting) deadline = setTimeout(release, READY_MS);
     xterm.onResize(resized);
     // It may have changed while the shell was starting.
     resized();
@@ -475,6 +490,7 @@ export function attachTerminal(id: number, container: HTMLElement): () => void {
     .load(`${xterm.options.fontSize}px "JetBrains Mono Variable"`)
     .catch(() => undefined)
     .then(() => {
+      if (live.get(id) !== terminal) return;
       if (!terminal.measured) measure(terminal);
       terminal.measured = true;
       resize();
@@ -724,6 +740,7 @@ export function removeTerminal(id: number) {
   const info = useTerminals.getState().all[id];
   live.delete(id);
   starts.delete(id);
+  terminal.cancelStartup?.();
   if (info?.remote) closeRemote(info.remote);
   else void host.killTerminal(id).catch(() => undefined);
   useTerminals.setState((state) => ({

@@ -400,8 +400,10 @@ function PersonRow({ person, project }: { person: Person; project: LiveProject }
   );
 }
 
+const EMPTY_PEERS: readonly never[] = [];
+
 function WhoSees({ project }: { project: LiveProject }) {
-  const peers = useLive((state) => state.network?.peers ?? []);
+  const peers = useLive((state) => state.network?.peers ?? EMPTY_PEERS);
   const { audience, id, me } = project;
   const people = new Map(
     peers

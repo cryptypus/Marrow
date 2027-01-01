@@ -9,6 +9,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import { runCommand } from "../commands/registry";
 import { useCompilers } from "../compilers/store";
@@ -59,10 +60,20 @@ export function StatusBar() {
 }
 
 function Repository() {
-  const { status, busy } = useGit();
-  if (busy && !status) return <Busy label={busy} />;
-  if (!status) return null;
-  const { branch, commit, ahead, behind, upstream } = status;
+  const { branch, commit, ahead, behind, upstream, changed, hasStatus, busy } = useGit(
+    useShallow(({ status, busy: operation }) => ({
+      branch: status?.branch,
+      commit: status?.commit,
+      ahead: status?.ahead ?? 0,
+      behind: status?.behind ?? 0,
+      upstream: status?.upstream,
+      changed: (status?.changes.length ?? 0) > 0,
+      hasStatus: status !== undefined,
+      busy: operation,
+    })),
+  );
+  if (busy && !hasStatus) return <Busy label={busy} />;
+  if (!hasStatus) return null;
   return (
     <>
       <Menu entries={() => menuFor("git.branch", { branch })}>
@@ -70,7 +81,7 @@ function Repository() {
           <Item part="status.branch" hint="Switch branch" command="git.checkout">
             <GitBranch size={13} />
             {branch ?? commit?.slice(0, 8) ?? "No commit"}
-            {status.changes.length > 0 && "*"}
+            {changed && "*"}
           </Item>
         </span>
       </Menu>
@@ -98,7 +109,8 @@ const Busy = ({ label }: { label: string }) => (
 );
 
 function ProblemCount() {
-  const { errors, warnings } = useProblems();
+  const errors = useProblems((state) => state.errors);
+  const warnings = useProblems((state) => state.warnings);
   return (
     <Item
       part="status.problems"
@@ -174,23 +186,42 @@ function CodeStatus() {
   const model = editor?.getModel();
   const [, redraw] = useState(0);
   useEffect(() => {
-    const listener = model?.onDidChangeOptions(() => redraw((count) => count + 1));
-    return () => listener?.dispose();
+    if (!model) return;
+    const refresh = () => redraw((count) => count + 1);
+    const options = model.onDidChangeOptions(refresh);
+    const language = model.onDidChangeLanguage(refresh);
+    const content = model.onDidChangeContent((event) => {
+      if (event.isEolChange) refresh();
+    });
+    return () => {
+      options.dispose();
+      language.dispose();
+      content.dispose();
+    };
   }, [model]);
-  // Encoding, language and line ends change with the document.
-  useDocuments((state) => state.all);
-  const { servers, absent } = useLanguages();
+  const { encoding, lineEnds } = useDocuments(
+    useShallow(() => {
+      const document = model && documentOf(model);
+      return { encoding: document?.encoding, lineEnds: document && lineEndsOf(document.id) };
+    }),
+  );
+  const language = model?.getLanguageId();
+  const { progress, lacking } = useLanguages(
+    useShallow(({ servers, absent }) => {
+      if (!language) return {};
+      const own = Object.values(servers).filter(({ languages }) => languages.includes(language));
+      return {
+        progress: own.find((server) => server.progress)?.progress,
+        lacking: own.length === 0 ? absent[language] : undefined,
+      };
+    }),
+  );
   if (!editor || !model || !cursor) return null;
-  const document = documentOf(model);
   const { tabSize, indentSize, insertSpaces } = model.getOptions();
-  const language = model.getLanguageId();
-  const own = Object.values(servers).filter(({ languages }) => languages.includes(language));
-  const lacking = own.length === 0 ? absent[language] : undefined;
-  const working = own.find(({ progress }) => progress);
   const { line, column, selected, cursors } = cursor;
   return (
     <>
-      {working && <Busy label={working.progress ?? ""} />}
+      {progress && <Busy label={progress} />}
       <Item part="status.position" hint="Go to line" command="workbench.action.gotoLine">
         {cursors > 1 ? `${cursors} cursors` : `Ln ${line}, Col ${column}`}
         {selected > 0 && ` (${selected} selected)`}
@@ -198,13 +229,13 @@ function CodeStatus() {
       <Item part="status.indentation" hint="Change indentation" command="changeEditorIndentation">
         {insertSpaces ? `Spaces: ${indentSize}` : `Tabs: ${tabSize}`}
       </Item>
-      {document && (
+      {encoding !== undefined && (
         <Item
           part="status.encoding"
           hint="Change encoding"
           command="workbench.action.editor.changeEncoding"
         >
-          {ENCODING_NAMES[document.encoding]}
+          {ENCODING_NAMES[encoding]}
         </Item>
       )}
       <Item
@@ -212,7 +243,7 @@ function CodeStatus() {
         hint="Change line ends"
         command="workbench.action.editor.changeEOL"
       >
-        {(document && lineEndsOf(document.id)) ?? (model.getEOL() === "\n" ? "LF" : "CRLF")}
+        {lineEnds ?? (model.getEOL() === "\n" ? "LF" : "CRLF")}
       </Item>
       {lacking && (
         <Item

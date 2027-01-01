@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { useShallow } from "zustand/react/shallow";
 
 import { IconButton } from "../components/IconButton";
 import { Note } from "../components/Section";
@@ -87,7 +88,19 @@ function iconOf(one: Breakpoint) {
 }
 
 export function DebugView({ tools }: ViewProps) {
-  const debug = useDebug();
+  const stack = useDebug(
+    useShallow((state) => ({
+      sessions: state.sessions,
+      current: state.current,
+      revision: state.revision,
+    })),
+  );
+  const breakpoints = useDebug((state) => state.breakpoints);
+  const watches = useDebug((state) => state.watches);
+  const choices = useDebug((state) => state.choices);
+  const selectedConfig = useDebug((state) => state.chosen);
+  const busy = useDebug((state) => state.busy);
+  const problems = useDebug((state) => state.problems);
   const values = useValues();
   const root = useProject((state) => state.root);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
@@ -98,7 +111,7 @@ export function DebugView({ tools }: ViewProps) {
   // oxlint-disable-next-line react/exhaustive-effect-dependencies -- another moment has other values
   useEffect(() => void refreshValues(), [now]);
   // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the store has them
-  useEffect(() => void refreshWatches(), [debug.watches]);
+  useEffect(() => void refreshWatches(), [watches]);
 
   const { rows, things } = useMemo(() => {
     const all: TreeRow[] = [];
@@ -162,7 +175,7 @@ export function DebugView({ tools }: ViewProps) {
       run: () => runCommand("workbench.debug.viewlet.action.addWatchExpression"),
     };
     if (part("Watch", { actions: [adding] })) {
-      for (const watch of debug.watches) {
+      for (const watch of watches) {
         const path = watchPath(watch.id);
         const known = now === "" ? undefined : values.watched[watch.id];
         const value = known ? (known.error ?? known.value ?? "") : "not paused";
@@ -180,7 +193,7 @@ export function DebugView({ tools }: ViewProps) {
               {
                 label: "Remove",
                 icon: X,
-                run: () => setWatches(debug.watches.filter((one) => one !== watch)),
+                run: () => setWatches(useDebug.getState().watches.filter((one) => one !== watch)),
               },
             ],
           },
@@ -190,10 +203,10 @@ export function DebugView({ tools }: ViewProps) {
     }
 
     if (part("Call stack", session?.why ? { detail: session.why } : {})) {
-      const hasMany = debug.sessions.length > 1;
-      for (const one of debug.sessions) {
+      const hasMany = stack.sessions.length > 1;
+      for (const one of stack.sessions) {
         const depth = hasMany ? 2 : 1;
-        const isCurrent = one.id === debug.current;
+        const isCurrent = one.id === stack.current;
         if (hasMany) {
           add(
             { is: "session", session: one },
@@ -245,7 +258,6 @@ export function DebugView({ tools }: ViewProps) {
       }
     }
 
-    const { breakpoints } = debug;
     const clear = { label: "Remove all", icon: Trash2, run: removeAllBreakpoints };
     if (part("Breakpoints", breakpoints.length > 0 ? { actions: [clear] } : {})) {
       if (session && (session.state === "running" || session.state === "paused")) {
@@ -286,7 +298,7 @@ export function DebugView({ tools }: ViewProps) {
     }
     return { rows: all, things: found };
     // The sessions change inside, which only the revision tells.
-  }, [debug, values, closed, root, now]);
+  }, [stack, breakpoints, watches, values, closed, root, now]);
 
   const toggle = (row: TreeRow) => {
     const thing = things.get(row.id);
@@ -336,8 +348,8 @@ export function DebugView({ tools }: ViewProps) {
   if (projectRoot() === null) {
     return <p className="px-5 pt-1 text-secondary">Open a folder to run something.</p>;
   }
-  const names = debug.choices.map(({ config }) => config.name);
-  const chosen = names.find((name) => name === debug.chosen) ?? names[0];
+  const names = choices.map(({ config }) => config.name);
+  const chosen = names.find((name) => name === selectedConfig) ?? names[0];
   return (
     <>
       {tools &&
@@ -355,13 +367,13 @@ export function DebugView({ tools }: ViewProps) {
             <button
               type="button"
               className="button button-primary flex-none"
-              disabled={debug.busy !== undefined}
+              disabled={busy !== undefined}
               onClick={() => {
                 choose(chosen);
                 runCommand("workbench.action.debug.start");
               }}
             >
-              {debug.busy === undefined ? "Start" : "Starting"}
+              {busy === undefined ? "Start" : "Starting"}
             </button>
             <select
               aria-label="What to run"
@@ -376,9 +388,9 @@ export function DebugView({ tools }: ViewProps) {
           </>
         )}
       </div>
-      {debug.problems.length > 0 && (
+      {problems.length > 0 && (
         <div className="flex-none space-y-1 px-3 pb-2">
-          {debug.problems.map((problem) => (
+          {problems.map((problem) => (
             <Note key={problem}>{problem}</Note>
           ))}
         </div>

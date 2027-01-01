@@ -103,7 +103,7 @@ export function CodeEditor({ group, input }: { group: string; input: DocumentInp
   useEffect(() => editor.current?.updateOptions(editorOptions(settings)), [settings]);
 
   const project = useCurrentProject();
-  const mayOnlyLook = document?.live !== undefined && project?.me.role === "viewer";
+  const mayOnlyLook = document?.live === true && project?.me.role === "viewer";
   const readOnly = document?.readonly === true || mayOnlyLook;
   useEffect(() => {
     editor.current?.updateOptions({

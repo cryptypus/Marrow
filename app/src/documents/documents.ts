@@ -261,6 +261,8 @@ async function loadFile(
     patch(id, { binary: true });
     throw new Error("This file is not text, or too large to be edited.");
   }
+  // If closeDocument(id) ran while host.read() was awaiting, abort so we don't leak a Monaco model.
+  if (!useDocuments.getState().all[id]) return undefined;
   const uri = uriOf(input);
   const language = isTooMuch(decoded.text) ? "plaintext" : undefined;
   const model = monaco.editor.createModel(decoded.text, language, uri);

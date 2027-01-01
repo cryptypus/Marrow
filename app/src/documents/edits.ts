@@ -5,7 +5,7 @@
 import { create } from "zustand";
 
 import { monaco } from "../editors/monaco";
-import { modelOf, documentId, openDocument } from "./documents";
+import { documentId, documentState, modelOf, openDocument } from "./documents";
 
 /** Who made a change. Phase 3 adds AI agents. */
 export type Author =
@@ -68,6 +68,9 @@ export async function applyEdits(
   );
   // Checked after everything is loaded, because nothing can change between here and the edits.
   for (const { path, model } of opened) {
+    if (documentState(documentId(path))?.readonly) {
+      throw new Error(`${path} is read-only, so nothing was changed.`);
+    }
     const version = versions[path];
     if (version !== undefined && model.getVersionId() !== version) {
       throw new Error(`${path} changed in the meantime, so nothing was changed.`);
