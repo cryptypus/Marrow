@@ -60,6 +60,29 @@ describe.concurrent("the running app", () => {
     await app.close();
   });
 
+  it("walks through animated onboarding and saves theme, AI, and update choices", async () => {
+    const app = await launch();
+    await app.page.getByRole("button", { name: "Ayu mirage" }).click();
+    await app.page.getByRole("button", { name: "Next" }).click();
+    await app.page.getByRole("button", { name: "JetBrains" }).click();
+    await app.page.getByRole("radio", { name: "On" }).click();
+    await app.page.getByRole("button", { name: "Next" }).click();
+    await app.page.getByRole("radio", { name: "Notify" }).click();
+    await app.page.getByRole("button", { name: "Start Marrow" }).click();
+    await app.page.getByRole("region", { name: "Start" }).waitFor();
+    await until(() => readFileSync(join(app.dataDir, "state.json"), "utf8"), /"welcomed": true/);
+    const saved = JSON.parse(readFileSync(join(app.dataDir, "settings.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(saved["workbench.colorTheme"]).toBe("mirage");
+    expect(saved["marrow.keymap"]).toBe("jetbrains");
+    expect(saved["ai.enabled"]).toBe(true);
+    expect(saved["marrow.updates.mode"]).toBe("notify");
+    expect(app.problems).toEqual([]);
+    await app.close();
+  });
+
   it("saves, brings back unsaved text after a crash, and notices other programs", async () => {
     const folder = project({ "a.txt": "one\n", "b.txt": "two\n" });
     const [a, b] = [join(folder, "a.txt"), join(folder, "b.txt")];

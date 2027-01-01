@@ -143,6 +143,7 @@ const COMMANDS: &[&str] = &[
     "compiler_install",
     "compiler_cancel_install",
     "compiler_smoke_test",
+    "updates_check",
 ];
 
 fn main() {

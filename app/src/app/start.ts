@@ -41,6 +41,7 @@ import { flushSession, startSession, useSession } from "../stores/session";
 import { loadSettings, setting, settingsChanged, useSettings } from "../stores/settings";
 import { loadTree, treeChanged } from "../stores/tree";
 import { restyleTerminals } from "../terminals/terminals";
+import { startUpdateChecks } from "../updates/store";
 import { activePatterns } from "../utils/globs";
 import { baseName, isInside, join, parentOf, pathKey, setPlatform } from "../utils/paths";
 import { viewedFilesChanged } from "../viewers/file";
@@ -162,6 +163,7 @@ export async function startLater() {
   startActions();
   startCompletions();
   startBackupScheduler();
+  startUpdateChecks();
   void detectProjectCompilers(true);
 }
 

@@ -521,6 +521,19 @@ export type InstallProgress =
   | { event: "smokeTest"; language: string; passed: boolean; output: string }
   | { event: "completed"; installed: string[]; failed: string[]; cancelled: boolean };
 
+// Updates
+
+export interface UpdateCheck {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  releaseUrl: string;
+  releaseName: string | null;
+  publishedAt: string | null;
+  assetUrl: string | null;
+  assetName: string | null;
+}
+
 export function channel<T>(listen: (event: T) => void): Channel<T> {
   const events = new Channel<T>();
   events.onmessage = listen;
@@ -771,4 +784,7 @@ export const host = {
   compilerCancelInstall: (id: number) => invoke<void>("compiler_cancel_install", { id }),
   compilerSmokeTest: (language: string) =>
     invoke<[boolean, string]>("compiler_smoke_test", { language }),
+
+  // Updates
+  updatesCheck: () => invoke<UpdateCheck>("updates_check"),
 };

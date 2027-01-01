@@ -296,6 +296,28 @@ export const SETTINGS = {
     default: "vscode",
     options: { vscode: "VS Code", jetbrains: "JetBrains", sublime: "Sublime Text" },
   },
+  "marrow.updates.mode": {
+    group: "Updates",
+    title: "Update checks",
+    description:
+      "Automatic or notify checks GitHub Releases for newer versions. Manual only checks when you ask.",
+    type: "choice",
+    default: "manual",
+    options: {
+      auto: "Automatic",
+      notify: "Notify",
+      manual: "Manual",
+    },
+    ownOnly: true,
+  },
+  "marrow.updates.checkOnStartup": {
+    group: "Updates",
+    title: "Check on startup",
+    description: "Check for a newer release shortly after Marrow opens, unless updates are manual.",
+    type: "boolean",
+    default: true,
+    ownOnly: true,
+  },
   "marrow.languageServers": {
     group: "Languages",
     title: "Language servers",

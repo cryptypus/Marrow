@@ -21,6 +21,7 @@ use marrow_host::{
     server::{Program, Server, ServerEvent},
     shells::{self, Shell},
     terminal::{Launch, Terminal, TerminalEvent},
+    updates::{self, UpdateCheck},
     watch::{Watch, WatchEvent},
 };
 use serde::{Deserialize, Serialize};
@@ -183,6 +184,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         compiler_install,
         compiler_cancel_install,
         compiler_smoke_test,
+        updates_check,
     ]
 }
 
@@ -205,10 +207,12 @@ struct Boot {
 fn boot(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
+    agents: State<'_, agents::Agents>,
     projects: State<'_, LiveProjects>,
     windows: State<'_, Windows>,
 ) -> Boot {
     sessions.end(window.label());
+    agents.left(window.label());
     projects.closed(window.label());
     let (folder, files) = windows.take(window.label());
     Boot {
@@ -739,6 +743,11 @@ fn compiler_cancel_install(window: WebviewWindow, sessions: State<'_, Sessions>,
 #[tauri::command(async)]
 fn compiler_smoke_test(language: String) -> (bool, String) {
     compiler::run_smoke_test(&language)
+}
+
+#[tauri::command]
+async fn updates_check() -> Result<UpdateCheck> {
+    updates::check_latest(env!("CARGO_PKG_VERSION")).await
 }
 
 #[cfg(test)]

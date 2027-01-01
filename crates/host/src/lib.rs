@@ -20,6 +20,7 @@ pub mod share;
 pub mod shells;
 pub mod tailscale;
 pub mod terminal;
+pub mod updates;
 pub mod watch;
 
 pub use error::{Error, ErrorCode, Result};

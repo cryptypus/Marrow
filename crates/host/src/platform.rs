@@ -86,14 +86,17 @@ pub fn shell_command(line: &str) -> crate::Result<Command> {
 pub fn link_folder(from: &Path, to: &Path) -> crate::Result<()> {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        // A junction, which needs no special rights, unlike a link.
-        let mut command = crate::process::command("cmd")?;
-        command.raw_arg(format!(
-            "/D /S /C \"mklink /J \"{}\" \"{}\"\"",
-            to.display(),
-            from.display()
-        ));
+        // Pass paths via environment variables so shell metacharacters (&, |, ', ", %) cannot inject commands.
+        let mut command = crate::process::command("powershell")?;
+        command
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "New-Item -ItemType Junction -Path $env:MARROW_LINK_TO -Target $env:MARROW_LINK_FROM | Out-Null",
+            ])
+            .env("MARROW_LINK_FROM", from)
+            .env("MARROW_LINK_TO", to);
         let output = command.output()?;
         if !output.status.success() {
             return Err(crate::Error::unknown("The folder could not be linked"));
@@ -101,6 +104,62 @@ pub fn link_folder(from: &Path, to: &Path) -> crate::Result<()> {
     }
     #[cfg(not(windows))]
     std::os::unix::fs::symlink(from, to)?;
+    Ok(())
+}
+
+/// Writes a file readable only by the current user (0600 on Unix; Windows data_dir is user-scoped).
+pub fn write_private(path: &Path, bytes: &[u8]) -> crate::Result<()> {
+    use std::{fs, io::Write};
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::remove_file(path).ok();
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(bytes)?;
+    Ok(())
+}
+
+/// Whether a file has any execute bit set on Unix (always `false` on Windows).
+pub fn is_executable(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+/// Sets or clears executable permission bits on Unix (no-op on Windows).
+pub fn set_executable(path: &Path, executable: bool) -> crate::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = std::fs::metadata(path)?.permissions();
+        let mode = permissions.mode();
+        let next = if executable {
+            mode | 0o111
+        } else {
+            mode & !0o111
+        };
+        if next != mode {
+            permissions.set_mode(next);
+            std::fs::set_permissions(path, permissions)?;
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, executable);
+    }
     Ok(())
 }
 
@@ -263,6 +322,22 @@ fn with_ending(path: &Path) -> Option<PathBuf> {
         .metadata()
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
     runnable.then(|| path.to_owned())
+}
+
+/// File endings for release installers on this system, most preferred first.
+pub fn installer_endings() -> &'static [&'static str] {
+    #[cfg(windows)]
+    {
+        &["-setup.exe", ".msi", ".exe"]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        &[".dmg", ".app.tar.gz"]
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        &[".AppImage", ".deb", ".rpm"]
+    }
 }
 
 #[cfg(test)]

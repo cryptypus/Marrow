@@ -165,6 +165,7 @@
     "allow-compiler-detect",
     "allow-compiler-install",
     "allow-compiler-cancel-install",
-    "allow-compiler-smoke-test"
+    "allow-compiler-smoke-test",
+    "allow-updates-check"
   ]
 }

@@ -109,6 +109,7 @@ import { registerArchitectureCommands } from "../architecture/commands";
 import { registerBrowserCommands } from "./browserCommands";
 import { registerDebugCommands } from "./debugCommands";
 import { registerPluginCommands } from "../plugins/commands";
+import { checkForUpdates } from "../updates/store";
 import { executeCommand, registerCommand, registerCommands } from "./registry";
 import { keybindingsFile } from "./shortcuts";
 import { registerViewerCommands } from "./viewerCommands";
@@ -1110,6 +1111,10 @@ registerCommands("Help", {
     run: () => editors().open({ type: "welcome" }),
   },
   "marrow.setUp": { title: "Set Up Marrow", run: () => editors().open({ type: "setup" }) },
+  "marrow.updates.check": {
+    title: "Check for Updates…",
+    run: () => void checkForUpdates(),
+  },
   "workbench.action.showAboutDialog": {
     title: "About",
     run: async () => {
