@@ -583,6 +583,7 @@ describe("agents and models", { concurrent: true, timeout: 90_000 }, () => {
     await open(app, join(root, "main.fake"), { line: 2, column: 7 });
     await app.page.getByRole("button", { name: "Trust this folder" }).click();
     await until(async () => (await state(app)).problems.length, 1);
+    await open(app, join(root, "main.fake"), { line: 2, column: 7 });
     await app.page.keyboard.press("Shift+F10");
     await app.page.getByRole("menuitem", { name: "Fix with AI" }).click();
     await until(async () => (await state(app)).chat.talk?.isBusy, false);
@@ -598,7 +599,7 @@ describe("agents and models", { concurrent: true, timeout: 90_000 }, () => {
     const words = () => app.page.evaluate((id) => window.marrow.terminal(id), terminals[0]!.id);
     await until(words, /[>$] ?$/);
     await app.page.keyboard.type(
-      "node -e 'console.log(\"error: it is broken\".toUpperCase().toLowerCase())'\r",
+      "node -e \"console.log('error: it is broken'.toUpperCase().toLowerCase())\"\r",
     );
     await until(
       async () => (await words()).split("\n").some((line) => line.startsWith("error: it")),

@@ -254,7 +254,14 @@ describe("AI in the menus", { concurrent: true, timeout: 120_000 }, () => {
     };
     const { app, root, model } = await start(
       [],
-      { "marrow.languageServers": { fake: languages } },
+      {
+        "marrow.languageServers": {
+          fake: languages,
+          typescript: false,
+          python: false,
+          rust: false,
+        },
+      },
       (folder) => {
         writeFileSync(join(folder, "main.fake"), "good\nis bad\n");
         writeFileSync(join(folder, "more.fake"), "also bad\n");
@@ -380,7 +387,14 @@ describe("AI in the menus", { concurrent: true, timeout: 120_000 }, () => {
     };
     const { app, root, model } = await start(
       [],
-      { "marrow.languageServers": { fake: languages } },
+      {
+        "marrow.languageServers": {
+          fake: languages,
+          typescript: false,
+          python: false,
+          rust: false,
+        },
+      },
       (folder) => {
         writeFileSync(join(folder, "main.fake"), "thing one\n");
         writeFileSync(join(folder, "other.fake"), "first\nthing\n");
@@ -388,6 +402,7 @@ describe("AI in the menus", { concurrent: true, timeout: 120_000 }, () => {
     );
     await open(app, join(root, "main.fake"), { line: 1, column: 2 });
     await app.page.getByRole("button", { name: "Trust this folder" }).click();
+    await open(app, join(root, "main.fake"), { line: 1, column: 2 });
     await until(async () => {
       await app.page.keyboard.press("Shift+F10");
       await app.page.getByRole("menu").first().waitFor();
@@ -468,6 +483,7 @@ describe("AI in the menus", { concurrent: true, timeout: 120_000 }, () => {
   it("suggests how to solve a conflict, and explains a commit", async () => {
     const { app, root, model } = await start([], {}, (folder) => {
       git(folder, "init", "-q", "-b", "main");
+      git(folder, "config", "core.autocrlf", "false");
       git(folder, "add", "sum.py");
       git(folder, "commit", "-qm", "First");
       git(folder, "switch", "-qc", "other");

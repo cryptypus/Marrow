@@ -18,7 +18,9 @@ it("pauses automatic backups and confirms a session passphrase", async () => {
   expect(await passphrase.getAttribute("type")).toBe("password");
   await passphrase.fill("test passphrase");
   await app.page.getByRole("button", { name: "Continue" }).click();
-  const confirm = app.page.getByLabel("Confirm backup passphrase", { exact: true });
+  const confirm = app.page
+    .getByRole("dialog")
+    .getByLabel("Confirm backup passphrase", { exact: true });
   await confirm.fill("different passphrase");
   const turnOn = app.page.getByRole("button", { name: "Turn on locking" });
   expect(await turnOn.isDisabled()).toBe(true);
