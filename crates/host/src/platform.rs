@@ -210,18 +210,16 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> crate::Result<()> {
 
 /// Whether `meta` refers to a symbolic link or (on Windows) an NTFS reparse point / junction.
 pub fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
-    if meta.file_type().is_symlink() {
-        return true;
-    }
+    let is_link = meta.file_type().is_symlink();
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-        (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        is_link || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
     }
     #[cfg(not(windows))]
     {
-        false
+        is_link
     }
 }
 
