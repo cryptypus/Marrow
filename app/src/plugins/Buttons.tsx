@@ -1,0 +1,42 @@
+import { Ellipsis } from "lucide-react";
+import { runCommand } from "../commands/registry";
+import { Hint } from "../components/Hint";
+import { pluginCommand, usePlugins } from "./store";
+
+export function PluginButtons({ place }: { place: "toolbar" | "statusBar" }) {
+  const manifests = usePlugins((state) => state.manifests);
+  const buttons = manifests.flatMap((manifest) =>
+    (manifest[place] ?? []).map((button) => ({
+      ...button,
+      id: pluginCommand(manifest.id, button.command),
+      name: manifest.name,
+    })),
+  );
+  return (
+    <>
+      {buttons.slice(0, 2).map(({ label, id, name }, index) => (
+        <Hint key={`${id}:${index}`} text={`${name}: ${label}`} command={id}>
+          <button
+            type="button"
+            className="max-w-24 truncate rounded-sm px-1.5 text-xs text-secondary hover:bg-hover hover:text-primary"
+            onClick={() => runCommand(id)}
+          >
+            {label}
+          </button>
+        </Hint>
+      ))}
+      {buttons.length > 2 && (
+        <Hint text="More plugin buttons">
+          <button
+            type="button"
+            aria-label="More plugin buttons"
+            className="icon-button"
+            onClick={() => runCommand("marrow.plugins.buttons", { place })}
+          >
+            <Ellipsis size={15} />
+          </button>
+        </Hint>
+      )}
+    </>
+  );
+}

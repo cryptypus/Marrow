@@ -218,7 +218,7 @@
   --color-low: var(--low);
   --color-added: var(--added);
   --color-modified: var(--modified);
-  --font-sans: "Atkinson Hyperlegible Next Variable", "Segoe UI", sans-serif;
+  --font-sans: var(--plugin-ui-font,) "Atkinson Hyperlegible Next Variable", "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono Variable", "Cascadia Code", monospace;
 }
 

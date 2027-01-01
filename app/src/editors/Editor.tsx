@@ -15,6 +15,7 @@ const WorkEditor = lazy(() => import("../agents/WorkEditor"));
 const AiEditor = lazy(() => import("../agents/AiEditor"));
 const VersionsEditor = lazy(() => import("../live/VersionsEditor"));
 const BrowserEditor = lazy(() => import("../browser/BrowserEditor"));
+const CallsEditor = lazy(() => import("../architecture/CallsEditor"));
 
 /** What a tab shows. */
 export function Editor({ group, input }: { group: string; input: EditorInput }) {
@@ -44,6 +45,8 @@ export function Editor({ group, input }: { group: string; input: EditorInput }) 
       return <AiEditor />;
     case "browser":
       return <BrowserEditor key={input.id} group={group} input={input} />;
+    case "calls":
+      return <CallsEditor key={`${input.target.path}:${input.target.line}:${input.target.column}`} target={input.target} />;
     case "welcome":
       return <Welcome />;
     case "setup":

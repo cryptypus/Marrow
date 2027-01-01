@@ -1,5 +1,6 @@
 /** How code editors look and behave, from the settings. */
 import { onDidOpen } from "../documents/documents";
+import { pluginAppearance } from "../plugins/store";
 import { setting, useSettings } from "../stores/settings";
 import type { Settings } from "../settings/schema";
 import type { monaco } from "./monaco";
@@ -7,6 +8,8 @@ import type { monaco } from "./monaco";
 export const CODE_FONT = '"JetBrains Mono Variable", "Cascadia Code", Menlo, Consolas, monospace';
 
 export const codeFont = (settings: Settings) => {
+  const plugin = pluginAppearance()?.codeFont;
+  if (plugin) return `"${plugin}", ${CODE_FONT}`;
   const own = settings["editor.fontFamily"].trim();
   return own === "" ? CODE_FONT : `${own}, ${CODE_FONT}`;
 };
@@ -14,7 +17,7 @@ export const codeFont = (settings: Settings) => {
 export function editorOptions(settings: Settings): monaco.editor.IEditorOptions {
   return {
     fontFamily: codeFont(settings),
-    fontSize: settings["editor.fontSize"],
+    fontSize: pluginAppearance()?.codeSize ?? settings["editor.fontSize"],
     lineHeight: settings["editor.lineHeight"],
     fontLigatures: settings["editor.fontLigatures"],
     wordWrap: settings["editor.wordWrap"],

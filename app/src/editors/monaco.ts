@@ -12,6 +12,7 @@ import "monaco-editor/languages/definitions/register.all";
 import { css, html, json, typescript } from "monaco-editor/languages/register.all";
 
 import { ayuPalette, codeRules } from "../themes/ayu";
+import { pluginAppearance } from "../plugins/store";
 import { addLanguages } from "./moreLanguages";
 import { settingsSchema } from "../settings/jsonSchema";
 
@@ -144,10 +145,16 @@ export function applyTheme() {
       "editorInfo.foreground": color("--low"),
     });
   }
+  const rules = new Map((palette ? codeRules(palette) : []).map((rule) => [rule.token, rule]));
+  if (!contrast) {
+    for (const [token, foreground] of Object.entries(pluginAppearance()?.syntax ?? {})) {
+      rules.set(token, { token, foreground: foreground.slice(1) });
+    }
+  }
   monaco.editor.defineTheme("marrow", {
     base: contrast ? (light ? "hc-light" : "hc-black") : light ? "vs" : "vs-dark",
     inherit: true,
-    rules: palette ? codeRules(palette) : [],
+    rules: [...rules.values()],
     colors: contrast ? { "editorCursor.foreground": color("--accent") } : colors,
   });
   monaco.editor.setTheme("marrow");

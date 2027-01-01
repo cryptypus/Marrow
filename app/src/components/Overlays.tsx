@@ -33,7 +33,9 @@ export function Overlays() {
       <Dialog.Portal>
         <Dialog.Overlay className={`fixed inset-0 z-40 ${picker ? "" : "bg-black/40"}`} />
         <Dialog.Content
-          aria-describedby={undefined}
+          {...(overlay.kind === "text" && overlay.description
+            ? {}
+            : { "aria-describedby": undefined })}
           onOpenAutoFocus={(event) => {
             const field = (event.currentTarget as Element).querySelector("input");
             if (!field) return;
@@ -55,9 +57,29 @@ export function Overlays() {
           {overlay.kind === "pick" && <Pick overlay={overlay} />}
           {overlay.kind === "text" && <TextForm key={overlay.title} overlay={overlay} />}
           {overlay.kind === "ask" && <Question overlay={overlay} />}
+          {overlay.kind === "plugin" && <PluginPanel overlay={overlay} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+function PluginPanel({ overlay }: { overlay: OverlayOf<"plugin"> }) {
+  return (
+    <div className="max-h-[65vh] space-y-4 overflow-auto">
+      <Dialog.Title className="font-semibold wrap-anywhere">{overlay.title}</Dialog.Title>
+      <p className="wrap-anywhere whitespace-pre-wrap">{overlay.text}</p>
+      <Buttons>
+        <button type="button" className="button" onClick={() => overlay.done(undefined)}>
+          Close
+        </button>
+        {overlay.buttons.map((label, index) => (
+          <button type="button" className="button" key={index} onClick={() => overlay.done(index)}>
+            {label}
+          </button>
+        ))}
+      </Buttons>
+    </div>
   );
 }
 
@@ -68,7 +90,7 @@ function Palette({ initial }: { initial: string }) {
     <Picker
       text={text}
       setText={setText}
-      placeholder="File name, > command, @ symbol or : line"
+      placeholder="File name, > command, @ file symbol, # project symbol, : line"
       items={items}
       empty={empty}
     />
@@ -178,7 +200,7 @@ function Picker({ text, setText, placeholder, items, empty }: PickerProps) {
 }
 
 function TextForm({ overlay }: { overlay: OverlayOf<"text"> }) {
-  const { title, value, secret, placeholder, action, check, done } = overlay;
+  const { title, value, secret, description, placeholder, action, check, done } = overlay;
   const [text, setText] = useState(value);
   const close = useOverlay((state) => state.close);
   const problem = text === "" ? undefined : check?.(text);
@@ -189,9 +211,13 @@ function TextForm({ overlay }: { overlay: OverlayOf<"text"> }) {
   return (
     <form className="space-y-4" onSubmit={submit}>
       <Dialog.Title className="font-semibold">{title}</Dialog.Title>
+      {description && (
+        <Dialog.Description className="text-secondary">{description}</Dialog.Description>
+      )}
       <input
         aria-label={title}
         type={secret ? "password" : "text"}
+        autoComplete={secret ? "off" : undefined}
         placeholder={placeholder}
         spellCheck={false}
         className="field w-full"

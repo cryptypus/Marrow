@@ -22,6 +22,7 @@ import { useProject } from "../stores/project";
 import { useShell } from "../stores/shell";
 import { baseName } from "../utils/paths";
 import { PeopleBar } from "../live/PeopleBar";
+import { PluginButtons } from "../plugins/Buttons";
 import { Hint } from "./Hint";
 import { MenuBar } from "./MenuBar";
 
@@ -116,6 +117,7 @@ export function TitleBar() {
         >
           <PanelBottom size={15} />
         </Toggle>
+        {!narrow && <PluginButtons place="toolbar" />}
         <Hint text="New browser tab" command="marrow.browser.new">
           <button
             type="button"

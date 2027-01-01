@@ -14,7 +14,8 @@ export type Author =
   | "search"
   | "git"
   | `peer:${string}`
-  | `agent:${string}`;
+  | `agent:${string}`
+  | `plugin:${string}`;
 
 export interface TextChange {
   path: string;

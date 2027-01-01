@@ -22,11 +22,19 @@ export type Overlay =
   | { kind: "palette"; text: string }
   | { kind: "pick"; placeholder: string; items: PickItem[]; done: () => void }
   | {
+      kind: "plugin";
+      title: string;
+      text: string;
+      buttons: string[];
+      done: (index: number | undefined) => void;
+    }
+  | {
       kind: "text";
       title: string;
       value: string;
       /** Not shown while it is typed. */
       secret?: boolean;
+      description?: string;
       placeholder?: string;
       action: string;
       /** Says what is wrong with the text, if anything. */
@@ -52,7 +60,8 @@ export const useOverlay = create<OverlayState>()((set, get) => {
   const dismiss = () => {
     const { overlay } = get();
     set({ overlay: undefined });
-    if (overlay?.kind === "text" || overlay?.kind === "ask") overlay.done(undefined);
+    if (overlay?.kind === "text" || overlay?.kind === "ask" || overlay?.kind === "plugin")
+      overlay.done(undefined);
     else if (overlay?.kind === "pick") overlay.done();
   };
   return {
@@ -90,6 +99,16 @@ type TextOptions = Omit<Extract<Overlay, { kind: "text" }>, "kind" | "done">;
 export function askText(options: TextOptions): Promise<string | undefined> {
   return new Promise((resolve) => {
     useOverlay.getState().show({ kind: "text", ...options, done: finish(resolve) });
+  });
+}
+
+export function showPluginPanel(
+  title: string,
+  text: string,
+  buttons: string[],
+): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    useOverlay.getState().show({ kind: "plugin", title, text, buttons, done: finish(resolve) });
   });
 }
 

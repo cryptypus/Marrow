@@ -23,6 +23,7 @@ import { monaco } from "../editors/monaco";
 import { useGit } from "../git/store";
 import { useLanguages } from "../languages/status";
 import { useProblems } from "../panels/markers";
+import { PluginButtons } from "../plugins/Buttons";
 import { useEditors } from "../stores/editors";
 import { isMac } from "../stores/project";
 import { useViewers } from "../viewers/active";
@@ -49,6 +50,7 @@ export function StatusBar() {
         </span>
       )}
       <span className="flex-1" />
+      <PluginButtons place="statusBar" />
       <Confirmation />
       <ViewerStatus />
       <CodeStatus />
