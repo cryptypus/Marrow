@@ -7,7 +7,7 @@ export default defineConfig({
     testTimeout: 90_000,
     hookTimeout: 40_000,
     // Each test starts an app of its own, and each app has a web view.
-    maxConcurrency: 3,
+    maxConcurrency: process.env["CI"] ? 1 : 3,
     fileParallelism: false,
   },
 });

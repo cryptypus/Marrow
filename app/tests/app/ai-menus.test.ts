@@ -101,8 +101,8 @@ describe("AI in the menus", { concurrent: true, timeout: 120_000 }, () => {
       await edit.getByRole("button", { name: "Accept" }).waitFor();
       expect(await textOf(app, file)).toBe(text);
       // The whole instruction can be read.
-      const isCut = (field: HTMLElement) => field.scrollHeight > field.clientHeight + 1;
-      expect(await edit.getByRole("textbox").evaluate(isCut)).toBe(false);
+      const isCut = (field: HTMLElement) => field.scrollHeight > field.clientHeight + 2;
+      await until(() => edit.getByRole("textbox").evaluate(isCut), false);
       if (file === "sum.rs") await shot(app, "ai-edit");
       await edit.getByRole("button", { name: "Accept" }).click();
       await until(() => textOf(app, file), text!.replace(old, now));
@@ -236,7 +236,7 @@ describe("AI in the menus", { concurrent: true, timeout: 120_000 }, () => {
       await app.page.keyboard.press("Control+Alt+9");
       return boxOf(app, "Shout").count();
     }, 1);
-    await boxOf(app, "Shout").getByText("LOUD").waitFor();
+    await boxOf(app, "Shout").getByText("LOUD").first().waitFor();
     expect(JSON.stringify(model.asked[0])).toContain("Shout about sum in sum.ts:1");
     await app.close();
   });

@@ -185,6 +185,8 @@ export async function launch(words: string[] = [], dataDir?: string): Promise<Ru
       timer.abort();
     }
     if (browserPid !== undefined) await webViewEnded(browserPid);
+    // Give Windows a moment to release single-instance and socket handles before profile reuse.
+    if (process.env["CI"]) await delay(500);
   };
   try {
     await new Promise<void>((resolve, reject) => {
