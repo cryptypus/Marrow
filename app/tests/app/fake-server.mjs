@@ -48,6 +48,8 @@ const answers = {
       renameProvider: true,
       documentFormattingProvider: true,
       completionProvider: {},
+      workspaceSymbolProvider: true,
+      callHierarchyProvider: true,
     },
   }),
   "textDocument/definition": ({ textDocument }) => ({
@@ -72,6 +74,25 @@ const answers = {
   "textDocument/formatting": ({ textDocument }) =>
     places(texts.get(textDocument.uri), "ugly").map((range) => ({ range, newText: "neat" })),
   "textDocument/completion": () => [{ label: "fakeWord", kind: 3 }],
+  "workspace/symbol": ({ query }) => {
+    const uri = texts.keys().next().value;
+    if (!uri || !"otherThing".toLowerCase().includes(query.toLowerCase())) return [];
+    return [{
+      name: "otherThing", kind: 12, containerName: "Other",
+      location: { uri: uri.replace(/[^/]+$/, "other.fake"), range: {
+        start: { line: 1, character: 1 }, end: { line: 1, character: 5 },
+      }},
+    }];
+  },
+  "textDocument/prepareCallHierarchy": ({ textDocument, position }) => {
+    const range = { start: { line: position.line, character: 0 }, end: { line: position.line, character: 5 } };
+    return [{ name: "thing", kind: 12, uri: textDocument.uri, range, selectionRange: range }];
+  },
+  "callHierarchy/incomingCalls": ({ item }) => [{
+    from: { ...item, name: "caller", uri: item.uri.replace(/[^/]+$/, "other.fake") },
+    fromRanges: [item.range, item.range],
+  }],
+  "callHierarchy/outgoingCalls": () => [],
   shutdown: () => null,
 };
 

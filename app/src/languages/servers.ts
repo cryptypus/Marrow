@@ -1,4 +1,5 @@
 /** Starts the language server of a file when it is opened, and keeps it running. */
+import type { SymbolInformation } from "vscode-languageserver-protocol";
 import {
   type DocumentState,
   documentOf,
@@ -21,9 +22,11 @@ import { useShell } from "../stores/shell";
 import { newTerminal } from "../terminals/terminals";
 import { isInside, parentOf, pathKey, samePath } from "../utils/paths";
 import { LanguageClient } from "./client";
+import { loadCalls, type CallTarget } from "./calls";
 import { toTextEdits } from "./convert";
 import { KNOWN, type Known, WORTH_ASKING } from "./known";
 import { useLanguages } from "./status";
+import { projectSymbol, type ProjectSymbol } from "./workspaceSymbols";
 
 interface Wanted {
   key: string;
@@ -35,6 +38,73 @@ interface Wanted {
 }
 
 const clients = new Map<string, LanguageClient>();
+
+function filePath(uri: string) {
+  try {
+    return pathOfUri(monaco.Uri.parse(uri, true));
+  } catch {
+    return undefined;
+  }
+}
+
+export function callHierarchyAvailable(path: string, language?: string) {
+  return [...clients.values()].some(
+    (client) =>
+      client.capabilities.callHierarchyProvider &&
+      isInside(path, client.root) &&
+      (language === undefined || client.languages.includes(language)),
+  );
+}
+
+export function inspectCalls(root: string, target: CallTarget, signal: AbortSignal) {
+  if (!isInside(target.path, root))
+    throw new Error("Choose a source location in the current project.");
+  const model = monaco.editor.getModel(monaco.Uri.file(target.path));
+  const providers = [...clients.values()]
+    .filter(
+      (client) =>
+        client.capabilities.callHierarchyProvider &&
+        isInside(target.path, client.root) &&
+        (!model || client.languages.includes(model.getLanguageId())),
+    )
+    .toSorted((a, b) => b.root.length - a.root.length);
+  const client = providers[0];
+  if (!client)
+    throw new Error("No running language server provides a call hierarchy for this file.");
+  return loadCalls(
+    client.connection,
+    filePath,
+    root,
+    target,
+    monaco.Uri.file(target.path).toString(),
+    AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+  );
+}
+
+export async function searchWorkspaceSymbols(root: string, query: string, signal: AbortSignal) {
+  const providers = [...clients.values()].filter(
+    (client) => client.capabilities.workspaceSymbolProvider && isInside(client.root, root),
+  );
+  const timeout = AbortSignal.any([signal, AbortSignal.timeout(2500)]);
+  const answers = await Promise.allSettled(
+    providers.map((client) =>
+      client.connection.request<SymbolInformation[] | null>("workspace/symbol", { query }, timeout),
+    ),
+  );
+  const symbols: ProjectSymbol[] = [];
+  let failed = 0;
+  for (const answer of answers) {
+    if (answer.status === "rejected") {
+      failed += 1;
+      continue;
+    }
+    for (const entry of (Array.isArray(answer.value) ? answer.value : []).slice(0, 200)) {
+      const found = projectSymbol(entry, filePath, root);
+      if (found) symbols.push(found);
+    }
+  }
+  return { symbols, providers: providers.length, failed };
+}
 /** Decided for this window: running, missing, refused or given up. */
 const decided = new Set<string>();
 const crashes = new Map<string, number[]>();
@@ -314,6 +384,11 @@ function openAll() {
 
 export function tellServers(changes: Extract<WatchEvent, { event: "changes" }>["changes"]) {
   for (const client of clients.values()) client.filesChanged(changes);
+  if (changes.length > 0) {
+    useLanguages.setState(({ workspaceRevision }) => ({
+      workspaceRevision: workspaceRevision + 1,
+    }));
+  }
 }
 
 export async function stopServers() {

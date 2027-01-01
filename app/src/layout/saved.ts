@@ -100,7 +100,7 @@ function parseGroup(value: unknown): Group {
   for (const item of array(saved["tabs"])) {
     const tab = object(item);
     // What these showed may be gone by the next start.
-    if (["snapshotDiff", "versions", "work", "ai"].includes(string(object(tab["input"])["type"])))
+    if (["snapshotDiff", "versions", "work", "ai", "calls"].includes(string(object(tab["input"])["type"])))
       continue;
     const input = parseInput(tab["input"]);
     const id = editorId(input);

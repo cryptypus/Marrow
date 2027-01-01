@@ -1,6 +1,7 @@
 import { browserTitle } from "../browser/url";
 import { baseName, pathKey } from "../utils/paths";
 import type { ViewKind } from "../viewers/kinds";
+import type { CallTarget } from "../languages/calls";
 
 /** What a tab shows. Saved with the layout, so it must stay plain data. */
 export type EditorInput =
@@ -22,6 +23,7 @@ export type EditorInput =
   | { type: "ai" }
   /** A built-in web browser tab, usually opened beside code. */
   | { type: "browser"; id: number; url: string }
+  | { type: "calls"; target: CallTarget }
   | { type: "welcome" }
   | { type: "setup" }
   | { type: "settings" }
@@ -79,6 +81,8 @@ export function editorId(input: EditorInput): string {
       return `untitled:${input.number}`;
     case "browser":
       return `browser:${input.id}`;
+    case "calls":
+      return `calls:${pathKey(input.target.path)}:${input.target.line}:${input.target.column}`;
     default:
       return input.type;
   }
@@ -104,6 +108,8 @@ export function editorTitle(input: EditorInput): string {
       return "Models and set-up";
     case "browser":
       return browserTitle(input.url);
+    case "calls":
+      return `Calls · ${baseName(input.target.path)}`;
     case "welcome":
       return "Welcome";
     case "setup":

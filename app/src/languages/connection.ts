@@ -92,13 +92,28 @@ export class Connection {
 
   request<T>(method: string, params: unknown, cancel?: AbortSignal): Promise<T> {
     if (this.closed) return Promise.reject(new Error("The server stopped."));
+    if (cancel?.aborted) return Promise.reject(cancel.reason);
     this.lastRequest += 1;
     const id = this.lastRequest;
     const answer = new Promise<unknown>((resolve, reject) => {
-      this.waiting.set(id, { resolve, reject });
+      const abort = () => {
+        if (!this.waiting.delete(id)) return;
+        this.notify("$/cancelRequest", { id });
+        reject(cancel?.reason);
+      };
+      this.waiting.set(id, {
+        resolve: (value) => {
+          cancel?.removeEventListener("abort", abort);
+          resolve(value);
+        },
+        reject: (error) => {
+          cancel?.removeEventListener("abort", abort);
+          reject(error);
+        },
+      });
+      cancel?.addEventListener("abort", abort, { once: true });
     });
     this.send({ id, method, params });
-    cancel?.addEventListener("abort", () => this.notify("$/cancelRequest", { id }), { once: true });
     return answer as Promise<T>;
   }
 

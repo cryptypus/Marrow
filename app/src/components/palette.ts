@@ -33,7 +33,7 @@ interface Offer {
 
 export function usePalette(text: string): Offer {
   const hasIndex = useAgents((state) => state.isOn);
-  const mode = (hasIndex ? /^[>@:#%~]/ : /^[>@:]/).exec(text)?.[0];
+  const mode = (hasIndex ? /^[>@:#%~]/ : /^[>@:#]/).exec(text)?.[0];
   const indexMode = INDEX_MODES[mode as keyof typeof INDEX_MODES] as
     | (typeof INDEX_MODES)[keyof typeof INDEX_MODES]
     | undefined;
@@ -41,7 +41,7 @@ export function usePalette(text: string): Offer {
   const files = useFiles(mode === undefined, rest);
   const commands = useCommands(mode === ">", rest);
   const symbols = useSymbolItems(mode === "@", rest);
-  const indexed = useIndexItems(indexMode, rest);
+  const indexed = useIndexItems(indexMode, rest, hasIndex);
   if (indexMode) return indexed;
   if (mode === ">") return { items: commands, empty: "No command matches" };
   if (mode === "@") return symbols;

@@ -113,6 +113,7 @@ const CAPABILITIES: lsp.ClientCapabilities = {
     typeDefinition: { linkSupport: true },
     implementation: { linkSupport: true },
     references: {},
+    callHierarchy: { dynamicRegistration: false },
     documentHighlight: {},
     foldingRange: { lineFoldingOnly: true },
     documentSymbol: { hierarchicalDocumentSymbolSupport: true },
@@ -166,6 +167,9 @@ const CAPABILITIES: lsp.ClientCapabilities = {
 export class LanguageClient {
   readonly connection: Connection;
   capabilities: lsp.ServerCapabilities = {};
+  get root() {
+    return this.options.root;
+  }
   private readonly disposables: { dispose: () => void }[] = [];
   /** Listeners of the files this server knows, by document. */
   private readonly open = new Map<string, monaco.IDisposable>();

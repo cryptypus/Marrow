@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 
 import { describeIndex, describeMeaning } from "../../src/agents/IndexPart";
-import { hitItem, symbolItem } from "../../src/agents/indexSearch";
+import { hitItem, projectSymbolItem } from "../../src/agents/indexSearch";
 
 describe("the project's index", () => {
   it("shows where something is", () => {
-    const symbol = symbolItem({ name: "open", kind: "function", path: "src/a.rs", line: 7 });
+    const symbol = projectSymbolItem(
+      { name: "open", kind: "function", path: "src/a.rs", line: 7 },
+      null,
+    );
     expect(symbol).toMatchObject({ label: "open", detail: "src/a.rs:7" });
     const hit = hitItem({ path: "src/a.rs", line: 7, text: "fn open() {}" });
     expect(hit).toMatchObject({ label: "src/a.rs:7", detail: "fn open() {}" });

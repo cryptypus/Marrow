@@ -10,9 +10,14 @@ export interface ServerStatus {
 }
 
 interface LanguagesState {
+  workspaceRevision: number;
   servers: Record<string, ServerStatus>;
   /** Why a language has no server although Marrow knows one, by language. */
   absent: Record<string, { name: string; reason: "missing" | "not trusted" | "stopped" }>;
 }
 
-export const useLanguages = create<LanguagesState>()(() => ({ servers: {}, absent: {} }));
+export const useLanguages = create<LanguagesState>()(() => ({
+  workspaceRevision: 0,
+  servers: {},
+  absent: {},
+}));
