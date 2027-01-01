@@ -368,8 +368,9 @@ impl Job {
                     })
                 };
                 if !place.exists() {
-                    // It is gone, and what it was meanwhile is known.
-                    return Ok(self.run_fresh(&mut HashSet::new()));
+                    // It is gone. It may have been moved, so let the project look again
+                    // instead of making the old path again.
+                    return Ok(Outcome::Changed(path.clone()));
                 }
                 let Some(modified) = crate::files::write_over(&place, bytes, is_expected)? else {
                     return Ok(Outcome::Changed(path.clone()));
@@ -2511,7 +2512,19 @@ impl Project {
 
     pub fn finish(&mut self, job: Job, outcome: Outcome) {
         match (outcome, job.step) {
-            (Outcome::Done, Step::Remove) => self.unsaw(job.file),
+            (Outcome::Done, Step::Remove) => {
+                let moved = job.expected.as_ref().is_some_and(|expected| {
+                    self.seen
+                        .get(&job.file)
+                        .is_some_and(|seen| name_key(&seen.path) != name_key(&expected.path))
+                });
+                if moved {
+                    // The file is somewhere else now, so it is not gone.
+                    self.to_write.insert(job.file);
+                } else {
+                    self.unsaw(job.file);
+                }
+            }
             (Outcome::Done, Step::Move { to }) => {
                 if let Some(seen) = job.expected {
                     self.saw(job.file, OnDisk { path: to, ..seen });
@@ -2572,6 +2585,19 @@ impl Project {
                 }
                 let had = self.by_path.contains_key(&name_key(&path));
                 self.touched(std::slice::from_ref(&path));
+                // A write job found its file gone at the same path. Wait for it to be looked at
+                // once more, so that it can be restored or deleted.
+                let is_gone_write = matches!(step, Step::Write { .. })
+                    && job.expected.as_ref().is_some_and(|expected| {
+                        name_key(&expected.path) == name_key(&path)
+                            && self.path_of(job.file).is_some_and(|current| {
+                                name_key(&current) == name_key(&expected.path)
+                            })
+                    })
+                    && !self.root.join(&path).exists();
+                if is_gone_write {
+                    self.to_write.remove(&job.file);
+                }
                 // Something that is not shared is in the way. It is kept, and then replaced.
                 if !had
                     && !self.by_path.contains_key(&name_key(&path))

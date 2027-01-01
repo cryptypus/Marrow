@@ -464,6 +464,100 @@ fn a_new_name_seen_before_the_old_one_is_missed_is_a_move() {
 }
 
 #[test]
+fn moving_a_stale_file_after_a_delete_does_not_duplicate_edits() {
+    let (mut ann, mut bea) = pair(&[("a.txt", "<7>one\n")]);
+    let mut cat = Computer::new("Cat");
+    exchange_all(&mut ann, &mut cat);
+    ann.type_in("a.txt", 0, "<16>");
+    ann.write();
+    // Propagate the edit without writing the other disks.
+    for delta in ann.project.take_outgoing() {
+        bea.project.merge(&delta, "Ann", None);
+        cat.project.merge(&delta, "Ann", None);
+    }
+    fs::remove_file(ann.at("a.txt")).unwrap();
+    ann.notice();
+    let deleted = ann.project.take_outgoing();
+    for delta in &deleted {
+        bea.project.merge(delta, "Ann", None);
+    }
+    cat.type_in("a.txt", 0, "<concurrent>");
+    for delta in &deleted {
+        cat.project.merge(delta, "Ann", None);
+    }
+    fs::rename(bea.at("a.txt"), bea.at("c.txt")).unwrap();
+    bea.project.touched(&["c.txt".to_owned()]);
+    bea.project.moved("a.txt", "c.txt");
+    meet(&mut [&mut ann, &mut bea, &mut cat]);
+    assert_eq!(ann.files(), cat.files());
+    assert_eq!(ann.files(), bea.files());
+    let all: Vec<u8> = ann.files().into_values().flatten().collect();
+    let all = String::from_utf8_lossy(&all);
+    assert_eq!(all.matches("<7>").count(), 1, "{all:?}");
+    assert_eq!(all.matches("<concurrent>").count(), 1, "{all:?}");
+}
+
+#[test]
+fn a_write_job_that_was_planned_before_a_move_does_not_recreate_the_source() {
+    let (mut ann, _bea) = pair(&[("src/0.txt", "<7>one\n")]);
+    ann.type_in("src/0.txt", 0, "<16>");
+    let job = ann.project.next_job(None).unwrap();
+    // Someone moves the file while the write job is in flight.
+    fs::create_dir_all(ann.at("lib")).unwrap();
+    fs::rename(ann.at("src/0.txt"), ann.at("lib/3.txt")).unwrap();
+    ann.project.moved("src/0.txt", "lib/3.txt");
+    let outcome = job.run();
+    ann.project.finish(job, outcome);
+    ann.write();
+    assert!(!ann.at("src/0.txt").exists(), "{:?}", ann.files());
+    assert_eq!(ann.text("lib/3.txt"), "<16><7>one\n");
+    assert_eq!(ann.files().len(), 1);
+    assert_eq!(ann.project.disagreements(), Vec::<String>::new());
+}
+
+#[test]
+fn a_remove_job_that_finishes_after_a_move_keeps_the_moved_file() {
+    let (mut ann, mut bea) = pair(&[("src/0.txt", "<7>one\n")]);
+    let mut cat = Computer::new("Cat");
+    exchange_all(&mut ann, &mut cat);
+    // Cat edits the file, then moves it, before Ann has seen either change.
+    cat.type_in("src/0.txt", 0, "<16>");
+    fs::create_dir_all(cat.at("lib")).unwrap();
+    fs::rename(cat.at("src/0.txt"), cat.at("lib/3.txt")).unwrap();
+    cat.project.moved("src/0.txt", "lib/3.txt");
+    let moved = cat.project.take_outgoing();
+    // Bea deletes the file without having seen Cat's change.
+    fs::remove_file(bea.at("src/0.txt")).unwrap();
+    bea.notice();
+    let deleted = bea.project.take_outgoing();
+    for delta in &deleted {
+        ann.project.merge(delta, "Bea", None);
+    }
+    let job = ann.project.next_job(None).unwrap();
+    let id = job.file;
+    // Ann learns of the move and the edit while the remove job is in flight.
+    for delta in &moved {
+        ann.project.merge(delta, "Cat", None);
+    }
+    fs::create_dir_all(ann.at("lib")).unwrap();
+    fs::rename(ann.at("src/0.txt"), ann.at("lib/3.txt")).unwrap();
+    ann.project.moved("src/0.txt", "lib/3.txt");
+    let outcome = job.run();
+    ann.project.finish(job, outcome);
+    assert_eq!(
+        ann.project.seen.get(&id).map(|seen| seen.path.clone()),
+        Some("lib/3.txt".to_owned()),
+        "the moved file was forgotten"
+    );
+    ann.write();
+    assert!(!ann.at("src/0.txt").exists());
+    let text = ann.text("lib/3.txt");
+    assert!(text.contains("<16>") && text.contains("<7>"), "{text:?}");
+    assert_eq!(ann.files().len(), 1);
+    assert_eq!(ann.project.disagreements(), Vec::<String>::new());
+}
+
+#[test]
 fn what_someone_deleted_can_be_brought_back() {
     let (mut ann, mut bea) = pair(&[("a.txt", "one\n"), ("a.bin", "\0one")]);
     ann.type_in("a.txt", 0, "ann ");
