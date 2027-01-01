@@ -187,7 +187,9 @@ fn create(app: &AppHandle, saved: Saved, files: Vec<Target>) -> tauri::Result<()
         .background_color(Color(13, 16, 23, 255))
         .data_directory(windows.data_dir.join("webview"))
         // Only Marrow's own page runs here, and Paste in its menus must not ask first.
-        .enable_clipboard_access();
+        .enable_clipboard_access()
+        // Keep browser reload, print, find and zoom shortcuts out of the editor window.
+        .browser_accelerator_keys(false);
     #[cfg(target_os = "macos")]
     {
         builder = builder

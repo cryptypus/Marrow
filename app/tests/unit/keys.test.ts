@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { keysLabel, parseKeys, pressOf } from "../../src/commands/keys";
+import { isBrowserShortcut, navigationCommandForMouse } from "../../src/commands/shortcuts";
 import { evaluate } from "../../src/commands/when";
 
 const press = (key: string, code: string, held: Partial<KeyboardEvent> = {}) =>
@@ -57,5 +58,31 @@ describe("evaluate", () => {
 
   it("throws for a condition it cannot read", () => {
     expect(() => evaluate("editorFocus &&", context)).toThrow("ends too early");
+  });
+});
+
+describe("browser shortcuts and mouse navigation", () => {
+  it("identifies browser shortcuts that should be suppressed in the IDE", () => {
+    expect(isBrowserShortcut("ctrl+r", "r")).toBe(true);
+    expect(isBrowserShortcut("ctrl+shift+r", "R")).toBe(true);
+    expect(isBrowserShortcut("cmd+r", "r")).toBe(true);
+    expect(isBrowserShortcut("f5", "F5")).toBe(true);
+    expect(isBrowserShortcut("ctrl+p", "p")).toBe(true);
+    expect(isBrowserShortcut("ctrl+f", "f")).toBe(true);
+    expect(isBrowserShortcut("f7", "F7")).toBe(true);
+    expect(isBrowserShortcut(undefined, "BrowserBack")).toBe(true);
+    expect(isBrowserShortcut(undefined, "BrowserForward")).toBe(true);
+    expect(isBrowserShortcut(undefined, "BrowserRefresh")).toBe(true);
+    expect(isBrowserShortcut("ctrl+c", "c")).toBe(false);
+    expect(isBrowserShortcut("ctrl+v", "v")).toBe(false);
+    expect(isBrowserShortcut("ctrl+z", "z")).toBe(false);
+  });
+
+  it("maps mouse back and forward buttons to workbench navigation commands", () => {
+    expect(navigationCommandForMouse(3)).toBe("workbench.action.navigateBack");
+    expect(navigationCommandForMouse(4)).toBe("workbench.action.navigateForward");
+    expect(navigationCommandForMouse(0)).toBeUndefined();
+    expect(navigationCommandForMouse(1)).toBeUndefined();
+    expect(navigationCommandForMouse(2)).toBeUndefined();
   });
 });

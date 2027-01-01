@@ -234,17 +234,155 @@ function wasRemoved(keys: string, rules: Rule[]): boolean {
   return editorKeybindings().some(([, key]) => key === keys);
 }
 
+/** Browser shortcuts that must never reload, print, zoom, or navigate the web view. */
+const BROWSER_SHORTCUTS = new Set([
+  "ctrl+r",
+  "ctrl+shift+r",
+  "cmd+r",
+  "cmd+shift+r",
+  "f5",
+  "ctrl+f5",
+  "shift+f5",
+  "cmd+f5",
+  "ctrl+f",
+  "cmd+f",
+  "ctrl+g",
+  "cmd+g",
+  "ctrl+shift+g",
+  "cmd+shift+g",
+  "f3",
+  "shift+f3",
+  "ctrl+f3",
+  "ctrl+shift+f3",
+  "f7",
+  "ctrl+p",
+  "cmd+p",
+  "ctrl+shift+p",
+  "cmd+shift+p",
+  "ctrl+s",
+  "cmd+s",
+  "ctrl+shift+s",
+  "cmd+shift+s",
+  "ctrl+o",
+  "cmd+o",
+  "ctrl+u",
+  "cmd+u",
+  "ctrl+h",
+  "cmd+h",
+  "ctrl+j",
+  "cmd+j",
+  "ctrl+l",
+  "cmd+l",
+  "ctrl+d",
+  "cmd+d",
+  "ctrl+e",
+  "cmd+e",
+  "ctrl+k",
+  "cmd+k",
+  "ctrl+t",
+  "cmd+t",
+  "ctrl+shift+t",
+  "cmd+shift+t",
+  "ctrl+n",
+  "cmd+n",
+  "ctrl+shift+n",
+  "cmd+shift+n",
+  "ctrl+w",
+  "cmd+w",
+  "ctrl+shift+w",
+  "cmd+shift+w",
+  "ctrl+=",
+  "ctrl+-",
+  "ctrl+0",
+  "ctrl+numpad_add",
+  "ctrl+numpad_subtract",
+  "ctrl+numpad0",
+  "cmd+=",
+  "cmd+-",
+  "cmd+0",
+  "cmd+numpad_add",
+  "cmd+numpad_subtract",
+  "cmd+numpad0",
+  "alt+left",
+  "alt+right",
+]);
+
+const BROWSER_KEYS = new Set([
+  "BrowserBack",
+  "BrowserForward",
+  "BrowserRefresh",
+  "BrowserHome",
+  "BrowserSearch",
+]);
+
+/** Whether the web view's own default action for this key should be suppressed. */
+export function isBrowserShortcut(press: string | undefined, key: string): boolean {
+  return BROWSER_KEYS.has(key) || (press !== undefined && BROWSER_SHORTCUTS.has(press));
+}
+
+/** Navigation command for mouse back/forward buttons (buttons 3 and 4) or browser nav keys. */
+export function navigationCommandForMouse(
+  button: number,
+): "workbench.action.navigateBack" | "workbench.action.navigateForward" | undefined {
+  if (button === 3) return "workbench.action.navigateBack";
+  if (button === 4) return "workbench.action.navigateForward";
+  return undefined;
+}
+
 export function useGlobalShortcuts() {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // While a word is being composed, keys belong to the input method.
       if (recording || event.isComposing) return;
+      if (event.key === "BrowserBack" || event.key === "BrowserForward") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!useOverlay.getState().overlay) {
+          runCommand(
+            event.key === "BrowserBack"
+              ? "workbench.action.navigateBack"
+              : "workbench.action.navigateForward",
+          );
+        }
+        return;
+      }
       const press = pressOf(event);
-      if (!press || !handlePress(press)) return;
+      if (press && handlePress(press)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      // Prevent browser reload, print, find, zoom, etc. without blocking Monaco or xterm.
+      if (isBrowserShortcut(press, event.key)) event.preventDefault();
+    };
+    const onMouseDown = (event: MouseEvent) => {
+      if (navigationCommandForMouse(event.button)) event.preventDefault();
+    };
+    const onMouseUp = (event: MouseEvent) => {
+      const command = navigationCommandForMouse(event.button);
+      if (!command) return;
+      if (event.target instanceof Element && event.target.closest("[data-browser]")) return;
       event.preventDefault();
       event.stopPropagation();
+      if (!useOverlay.getState().overlay) runCommand(command);
+    };
+    const onAuxClick = (event: MouseEvent) => {
+      if (navigationCommandForMouse(event.button)) event.preventDefault();
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey) event.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
-    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
+    window.addEventListener("mousedown", onMouseDown, { capture: true });
+    window.addEventListener("mouseup", onMouseUp, { capture: true });
+    window.addEventListener("auxclick", onAuxClick, { capture: true });
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, { capture: true });
+      window.removeEventListener("mousedown", onMouseDown, { capture: true });
+      window.removeEventListener("mouseup", onMouseUp, { capture: true });
+      window.removeEventListener("auxclick", onAuxClick, { capture: true });
+      window.removeEventListener("wheel", onWheel);
+    };
   }, []);
 }
