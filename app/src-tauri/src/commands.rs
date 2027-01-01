@@ -265,8 +265,15 @@ fn file_read(path: PathBuf, position: Option<u64>, length: Option<u64>) -> Resul
 /// pieces, so a long video is never in memory as a whole.
 #[tauri::command(async)]
 fn file_show(app: AppHandle, path: PathBuf) -> Result<()> {
+    let canonical = std::fs::canonicalize(&path)?;
+    if !canonical.is_file() {
+        return Err(Error::new(
+            ErrorCode::IsADirectory,
+            "Only regular files can be shown",
+        ));
+    }
     app.asset_protocol_scope()
-        .allow_file(&path)
+        .allow_file(&canonical)
         .map_err(Error::unknown)
 }
 

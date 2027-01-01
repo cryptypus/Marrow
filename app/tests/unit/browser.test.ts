@@ -5,6 +5,7 @@ import {
   openBrowserToSide,
   openNewBrowser,
   setBrowserUrl,
+  setBrowserViewport,
 } from "../../src/browser/layout";
 import { browserTitle, normalizeBrowserUrl } from "../../src/browser/url";
 import {
@@ -48,6 +49,12 @@ describe("browser URL normalisation", () => {
     expect(normalizeBrowserUrl("data:text/html,<h1>x</h1>")).toBeUndefined();
     expect(normalizeBrowserUrl("tauri://localhost")).toBeUndefined();
     expect(normalizeBrowserUrl("ipc://localhost")).toBeUndefined();
+    expect(normalizeBrowserUrl("http://tauri.localhost/")).toBeUndefined();
+    expect(normalizeBrowserUrl("http://asset.localhost/etc/passwd")).toBeUndefined();
+    expect(normalizeBrowserUrl("http://ipc.localhost/")).toBeUndefined();
+    expect(normalizeBrowserUrl("https://user:pass@example.com/")).toBeUndefined();
+    expect(normalizeBrowserUrl("http:80")).toBeUndefined();
+    expect(normalizeBrowserUrl("https:443")).toBeUndefined();
   });
 
   it("formats short tab titles", () => {
@@ -132,6 +139,20 @@ describe("side browser placement", () => {
 });
 
 describe("saved layouts with browser tabs", () => {
+  it("remembers a tab's viewport through navigation and a layout reload", () => {
+    const initial = openBrowserToSide(singleGroup(), "localhost:3000");
+    const { activeGroup } = initial;
+    const phone = setBrowserViewport(initial, activeGroup, "browser:1", "phone");
+    const editors = setBrowserUrl(phone, activeGroup, "browser:1", "http://localhost:3000/about");
+    const saved = JSON.parse(JSON.stringify({ version: VERSION, editors, shell: DEFAULT_SHELL }));
+
+    expect(activeTab(parseLayout(saved)!.editors)?.input).toMatchObject({
+      url: "http://localhost:3000/about",
+      viewport: "phone",
+    });
+    expect(activeTab(openNewBrowser(editors))?.input).not.toHaveProperty("viewport");
+  });
+
   it("restores valid browser tabs and rejects unsafe addresses", () => {
     const editors = openBrowserToSide(singleGroup(file("a.ts")), "http://localhost:5193/");
     const saved = JSON.parse(JSON.stringify({ version: VERSION, editors, shell: DEFAULT_SHELL }));

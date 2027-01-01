@@ -9,6 +9,7 @@ import {
   splitGroup,
 } from "../layout/editors";
 import { normalizeBrowserUrl } from "./url";
+import type { BrowserViewport } from "./viewport";
 
 export type BrowserInput = Extract<EditorInput, { type: "browser" }>;
 
@@ -43,11 +44,35 @@ export function setBrowserUrl(
   id: string,
   url: string,
 ): EditorLayout {
-  const current = groupOf(layout, group);
+  return updateBrowserTab(layout, group, id, (input) =>
+    input.url === url ? input : { ...input, url },
+  );
+}
+
+export function setBrowserViewport(
+  layout: EditorLayout,
+  group: string,
+  id: string,
+  viewport: BrowserViewport,
+): EditorLayout {
+  return updateBrowserTab(layout, group, id, (input) =>
+    (input.viewport ?? "desktop") === viewport ? input : { ...input, viewport },
+  );
+}
+
+function updateBrowserTab(
+  layout: EditorLayout,
+  group: string,
+  id: string,
+  update: (input: BrowserInput) => BrowserInput,
+): EditorLayout {
+  const current = layout.groups[group];
+  if (!current) return layout;
   const index = current.tabs.findIndex((tab) => tab.id === id);
   const tab = current.tabs[index];
-  if (tab?.input.type !== "browser" || tab.input.url === url) return layout;
-  const input: EditorInput = { ...tab.input, url };
+  if (tab?.input.type !== "browser") return layout;
+  const input = update(tab.input);
+  if (input === tab.input) return layout;
   return {
     ...layout,
     groups: {

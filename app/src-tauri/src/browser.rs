@@ -58,6 +58,12 @@ pub async fn open_browser(app: AppHandle, url: Option<String>) -> Result<(), Str
         let _ = window.destroy();
         return Err(e.to_string());
     }
+    let page_label = format!("page-{id}");
+    window.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            lock(&PRIVATE_PAGES).remove(&page_label);
+        }
+    });
     Ok(())
 }
 

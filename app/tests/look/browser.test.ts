@@ -13,7 +13,7 @@ const BASE = `http://localhost:${PORT}`;
 beforeAll(async () => {
   server = await createServer({
     cacheDir: "node_modules/.vite-look-browser",
-    server: { port: PORT, strictPort: true },
+    server: { host: "127.0.0.1", port: PORT, strictPort: true },
     logLevel: "error",
   });
   await server.listen();
@@ -32,6 +32,32 @@ beforeEach(async () => {
 });
 
 describe("the side browser", () => {
+  it("resizes the same page for phone and tablet and returns to desktop", async () => {
+    await page.evaluate((port) => window.browserLook.openSide(
+      "http://127.0.0.1:" + port + "/tests/look/browser-page.html",
+    ), PORT);
+
+    const viewport = page.getByRole("combobox", { name: "Browser viewport" });
+    const frame = page.frameLocator("iframe");
+    await frame.locator("#heading").waitFor();
+    const document = frame.locator("html");
+    await document.evaluate((root) => {
+      root.dataset["testState"] = "kept";
+    });
+    const size = () => document.evaluate(() => [window.innerWidth, window.innerHeight]);
+    const desktop = await size();
+
+    await viewport.selectOption("phone");
+    await expect.poll(size).toEqual([390, 844]);
+
+    await viewport.selectOption("tablet");
+    await expect.poll(size).toEqual([768, 1024]);
+
+    await viewport.selectOption("desktop");
+    await expect.poll(size).toEqual(desktop);
+    expect(await document.getAttribute("data-test-state")).toBe("kept");
+  });
+
   it("opens beside the active editor, loads local pages, and supports back/forward/reload", async () => {
     await page.evaluate(() => window.browserLook.openSide());
     expect(await page.locator("[data-group]").count()).toBe(2);
@@ -45,14 +71,14 @@ describe("the side browser", () => {
     await page.getByRole("alert").waitFor();
 
     // Loads a local page using host:port shorthand without http://.
-    await address.fill(`localhost:${PORT}/tests/look/browser-page.html?first`);
+    await address.fill(`127.0.0.1:${PORT}/tests/look/browser-page.html?first`);
     await address.press("Enter");
     const frame = page.frameLocator("iframe");
     await frame.locator("#heading").waitFor();
     expect(await frame.locator("#query").textContent()).toBe("?first");
 
     // Navigates to a second page, then goes back and forward.
-    await address.fill(`localhost:${PORT}/tests/look/browser-page.html?second`);
+    await address.fill(`127.0.0.1:${PORT}/tests/look/browser-page.html?second`);
     await address.press("Enter");
     await expect.poll(() => frame.locator("#query").textContent()).toBe("?second");
 
