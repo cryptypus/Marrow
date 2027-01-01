@@ -9,7 +9,7 @@ import { useEditors } from "../stores/editors";
 import { openFile } from "../stores/files";
 import { run } from "../stores/notifications";
 import { projectRoot } from "../stores/project";
-import { join, parentOf } from "../utils/paths";
+import { isInside, join, parentOf } from "../utils/paths";
 import { useViewer } from "./active";
 import { sizeLabel } from "./file";
 import { renderedView } from "./kinds";
@@ -125,10 +125,13 @@ async function loadImage(image: HTMLImageElement, path: string) {
   image.removeAttribute("src");
   if (target?.kind === "file") {
     const file = resolve(target.path, path);
-    const stat = await host.stat(file).catch(() => undefined);
-    if (stat) {
-      image.src = await host.addressOf(file, `${stat.mtime}-${stat.size}`);
-      return;
+    const boundary = projectRoot() ?? parentOf(path);
+    if (isInside(file, boundary)) {
+      const stat = await host.stat(file).catch(() => undefined);
+      if (stat) {
+        image.src = await host.addressOf(file, `${stat.mtime}-${stat.size}`);
+        return;
+      }
     }
   }
   // Marrow loads nothing from the web by itself, so the picture's words stand for it.

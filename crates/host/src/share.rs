@@ -110,6 +110,40 @@ pub fn is_git(segment: &str) -> bool {
             .is_some_and(|rest| rest.parse::<u8>().is_ok())
 }
 
+/// Whether a path segment is a Windows reserved device name (CON, NUL, COM1, LPT1, etc.).
+fn is_reserved_name(segment: &str) -> bool {
+    let base = segment
+        .split('.')
+        .next()
+        .unwrap_or(segment)
+        .trim_end_matches(' ');
+    matches!(
+        base.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
 /// A relative path in one spelling, or an error if it could lead out of the project.
 pub fn clean_path(raw: &str) -> Result<String> {
     if raw.contains(['\0', '\\']) || raw.starts_with('/') || raw.len() > 4000 {
@@ -121,7 +155,10 @@ pub fn clean_path(raw: &str) -> Result<String> {
     }
     let mut parts = Vec::new();
     for part in raw.split('/').filter(|part| !matches!(*part, "" | ".")) {
-        if part.trim_end_matches([' ', '.']).is_empty() || part.contains(char::is_control) {
+        if part.trim_end_matches([' ', '.']).is_empty()
+            || part.contains(char::is_control)
+            || is_reserved_name(part)
+        {
             return Err(refuse(format!("This path is not allowed: {raw:?}")));
         }
         parts.push(part);
@@ -197,7 +234,9 @@ pub fn is_secret(path: &str) -> bool {
         || name.contains("credentials") && name.ends_with(".json")
         || name.contains(".secret.")
         || lower.starts_with(".aws/")
+        || lower.contains("/.aws/")
         || lower.starts_with(".ssh/")
+        || lower.contains("/.ssh/")
 }
 
 /// The rules of one project, with the `.gitignore` files in it.
@@ -348,15 +387,8 @@ pub fn time(time: SystemTime) -> u64 {
         .map_or(0, |since| u64::try_from(since.as_nanos()).unwrap_or(0))
 }
 
-#[cfg(unix)]
 pub fn is_executable(meta: &fs::Metadata) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    meta.permissions().mode() & 0o111 != 0
-}
-
-#[cfg(not(unix))]
-pub fn is_executable(_: &fs::Metadata) -> bool {
-    false
+    crate::platform::is_executable(meta)
 }
 
 /// Everything that is shared below `folder` (`""` for all), and the `.gitignore` files on the way.
@@ -680,6 +712,16 @@ mod tests {
                 .iter()
                 .any(|item| item.path == "node_modules")
         );
+    }
+
+    #[test]
+    fn reserved_windows_names_and_nested_secrets_are_blocked() {
+        for bad in ["CON", "con.txt", "NUL", "sub/COM1.log", "a/LPT9/b", "PRN "] {
+            assert!(clean_path(bad).is_err(), "{bad}");
+        }
+        assert!(clean_path("console.txt").is_ok());
+        assert!(is_secret("infra/.aws/credentials"));
+        assert!(is_secret("deploy/.ssh/id_custom"));
     }
 
     #[test]

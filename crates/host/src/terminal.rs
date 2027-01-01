@@ -4,7 +4,7 @@ use std::{
     collections::HashMap,
     io::{Read, Write},
     path::PathBuf,
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, mpsc},
     thread,
 };
 
@@ -51,7 +51,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Terminal {
     pub pid: Option<u32>,
     master: Mutex<Box<dyn MasterPty + Send>>,
-    writer: Mutex<Box<dyn Write + Send>>,
+    /// Ordered bounded queue drained on a dedicated thread so `write` never blocks the UI thread.
+    input: Mutex<Option<mpsc::SyncSender<Vec<u8>>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     /// What was started in it.
     family: Option<Family>,
@@ -99,7 +100,15 @@ impl Terminal {
         let family = Family::of_shell(child.as_ref());
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().map_err(Error::unknown)?;
-        let writer = pair.master.take_writer().map_err(Error::unknown)?;
+        let mut writer = pair.master.take_writer().map_err(Error::unknown)?;
+        let (send_input, recv_input) = mpsc::sync_channel::<Vec<u8>>(1024);
+        thread::spawn(move || {
+            while let Ok(bytes) = recv_input.recv() {
+                if writer.write_all(&bytes).is_err() || writer.flush().is_err() {
+                    break;
+                }
+            }
+        });
         let flow = Arc::new(Flow {
             unread: Mutex::new(Some(0)),
             changed: Condvar::new(),
@@ -117,6 +126,8 @@ impl Terminal {
             // rather than at the end of the stream. Give the last of it a moment to arrive.
             if cfg!(windows) {
                 thread::sleep(std::time::Duration::from_millis(100));
+                *lock(&ending.unread) = None;
+                ending.changed.notify_all();
             } else {
                 *lock(&ending.unread) = None;
                 ending.changed.notify_all();
@@ -127,7 +138,7 @@ impl Terminal {
         Ok(Self {
             pid,
             master: Mutex::new(pair.master),
-            writer: Mutex::new(writer),
+            input: Mutex::new(Some(send_input)),
             killer: Mutex::new(killer),
             family,
             flow,
@@ -135,9 +146,12 @@ impl Terminal {
     }
 
     pub fn write(&self, data: &[u8]) -> Result<()> {
-        let mut writer = lock(&self.writer);
-        writer.write_all(data)?;
-        Ok(writer.flush()?)
+        let sender = lock(&self.input)
+            .clone()
+            .ok_or_else(|| Error::unknown("This terminal has ended"))?;
+        sender
+            .try_send(data.to_vec())
+            .map_err(|_| Error::unknown("Terminal input buffer is full or closed"))
     }
 
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
@@ -156,6 +170,7 @@ impl Terminal {
 
     /// Ends the shell and what was started in it.
     pub fn kill(&self) {
+        lock(&self.input).take();
         if let Some(family) = &self.family {
             family.end();
         }

@@ -98,13 +98,17 @@ pub fn read(path: &Path) -> Result<Vec<u8>> {
     Ok(fs::read(path)?)
 }
 
+/// Largest single chunk `read_part` will allocate, preventing OOM from an oversized request.
+const MAX_READ_PART: u64 = 64 * 1024 * 1024;
+
 /// Reads up to `length` bytes from `position`, so a huge file can arrive in pieces.
 pub fn read_part(path: &Path, position: u64, length: u64) -> Result<Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
+    let bounded = length.min(MAX_READ_PART);
     let mut file = File::open(path)?;
     file.seek(SeekFrom::Start(position))?;
     let mut bytes = Vec::new();
-    file.take(length).read_to_end(&mut bytes)?;
+    file.take(bounded).read_to_end(&mut bytes)?;
     Ok(bytes)
 }
 
@@ -367,7 +371,12 @@ pub fn copy(from: &Path, to: &Path, overwrite: bool) -> Result<()> {
 }
 
 fn copy_all(from: &Path, to: &Path) -> Result<()> {
-    if from.is_dir() {
+    let meta = fs::symlink_metadata(from)?;
+    if meta.file_type().is_symlink() {
+        // Never follow symlinks when copying directories, to avoid infinite symlink loops.
+        return Ok(());
+    }
+    if meta.is_dir() {
         fs::create_dir_all(to)?;
         for entry in fs::read_dir(from)? {
             let entry = entry?;

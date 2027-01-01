@@ -393,24 +393,9 @@ impl Job {
     }
 }
 
-#[cfg(unix)]
 fn set_executable(place: &Path, executable: bool) {
-    use std::os::unix::fs::PermissionsExt;
-    if let Ok(meta) = fs::metadata(place) {
-        let mode = meta.permissions().mode();
-        let wanted = if executable {
-            mode | 0o111
-        } else {
-            mode & !0o111
-        };
-        if mode != wanted {
-            fs::set_permissions(place, fs::Permissions::from_mode(wanted)).ok();
-        }
-    }
+    crate::platform::set_executable(place, executable).ok();
 }
-
-#[cfg(not(unix))]
-fn set_executable(_: &Path, _: bool) {}
 
 /// The name on this disk. Windows cannot store some names that others can.
 fn local_name(path: &str) -> String {

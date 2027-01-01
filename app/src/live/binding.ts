@@ -7,6 +7,7 @@
 import * as Y from "yjs";
 
 import { replaceText } from "../documents/documents";
+import { patchModelUndo } from "../editors/internals";
 import { monaco } from "../editors/monaco";
 
 /** The name of the text in the document, as in `live/text.rs`. */
@@ -15,15 +16,6 @@ const HERE = "here";
 
 type Model = monaco.editor.ITextModel;
 type Editor = monaco.editor.ICodeEditor;
-
-/** What Monaco's own undo is replaced with while a file is shared. */
-interface Undoing {
-  undo: () => void;
-  redo: () => void;
-  canUndo: () => boolean;
-  canRedo: () => boolean;
-  pushStackElement: () => void;
-}
 
 /** Where someone is in a view: what is at its top, and how far that is scrolled out of it. */
 interface View {
@@ -42,6 +34,7 @@ export class Binding {
   private readonly manager: Y.UndoManager;
   private model: Model | undefined;
   private listener: monaco.IDisposable | undefined;
+  private restoreUndo: (() => void) | undefined;
   private applying = false;
   private views: View[] = [];
   /** Called after someone else changed the text. */
@@ -88,22 +81,22 @@ export class Binding {
         }
       }, HERE);
     });
-    const undoing = model as unknown as Undoing;
-    const push = undoing.pushStackElement.bind(model);
-    undoing.undo = () => {
-      this.rememberViews();
-      this.manager.undo();
-    };
-    undoing.redo = () => {
-      this.rememberViews();
-      this.manager.redo();
-    };
-    undoing.canUndo = () => this.manager.canUndo();
-    undoing.canRedo = () => this.manager.canRedo();
-    undoing.pushStackElement = () => {
-      this.manager.stopCapturing();
-      push();
-    };
+    this.restoreUndo = patchModelUndo(model, {
+      undo: () => {
+        this.rememberViews();
+        this.manager.undo();
+      },
+      redo: () => {
+        this.rememberViews();
+        this.manager.redo();
+      },
+      canUndo: () => this.manager.canUndo(),
+      canRedo: () => this.manager.canRedo(),
+      pushStackElement: (push) => {
+        this.manager.stopCapturing();
+        push();
+      },
+    });
   }
 
   /** Gives a model the shared text, before it is attached. */
@@ -115,6 +108,8 @@ export class Binding {
   unbind() {
     this.listener?.dispose();
     this.listener = undefined;
+    this.restoreUndo?.();
+    this.restoreUndo = undefined;
     this.model = undefined;
   }
 

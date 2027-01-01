@@ -203,7 +203,7 @@ function Control({ label, danger = false, onClick, children }: ControlProps) {
       aria-label={label}
       tabIndex={-1}
       className={`grid h-full w-11 place-items-center text-secondary ${
-        danger ? "hover:bg-[#c42b1c] hover:text-white" : "hover:bg-active hover:text-primary"
+        danger ? "hover:bg-critical hover:text-editor" : "hover:bg-active hover:text-primary"
       }`}
       onClick={onClick}
     >

@@ -11,7 +11,9 @@ use std::{
 use reqwest::{Client, RequestBuilder, Response, redirect};
 use serde::{Deserialize, Serialize};
 
-use crate::{Error, ErrorCode, Result, platform, platform::family::Family, process};
+use crate::{
+    Error, ErrorCode, Result, live::net::lock, platform, platform::family::Family, process,
+};
 
 const ADDRESS: &str = "http://127.0.0.1:11434";
 
@@ -119,7 +121,7 @@ impl LocalModels {
             return Ok(());
         }
         {
-            let mut runner = self.runner.lock().map_err(Error::unknown)?;
+            let mut runner = lock(&self.runner);
             let running = runner
                 .as_mut()
                 .is_some_and(|runner| matches!(runner.child.try_wait(), Ok(None)));
@@ -149,6 +151,7 @@ impl LocalModels {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
+        self.stop();
         Err(Error::new(
             ErrorCode::Unavailable,
             "Ollama did not answer on port 11434. Check that the port is available and try again.",
@@ -217,11 +220,8 @@ impl LocalModels {
     }
 
     pub fn stop(&self) {
-        if let Ok(mut runner) = self.runner.lock() {
-            let started_by_us = runner.take();
-            drop(runner);
-            drop(started_by_us);
-        }
+        let started_by_us = lock(&self.runner).take();
+        drop(started_by_us);
     }
 }
 

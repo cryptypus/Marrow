@@ -75,8 +75,13 @@ function fieldMenu(target: Element): MenuEntry[] {
       run(() => Promise.resolve(action()));
     });
   };
-  // `execCommand` is the one way to edit a field so that Ctrl+Z still works.
-  const insert = (text: string) => document.execCommand("insertText", false, text);
+  // `execCommand` preserves native Ctrl+Z undo; fall back to `setRangeText` if unsupported.
+  const insert = (text: string) => {
+    if (!document.execCommand("insertText", false, text)) {
+      field.setRangeText(text, field.selectionStart ?? start, field.selectionEnd ?? end, "end");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  };
   const chosen = field.value.slice(start, end);
   return [
     ...(chosen

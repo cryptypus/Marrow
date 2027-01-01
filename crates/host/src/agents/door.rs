@@ -149,19 +149,7 @@ impl Drop for Door {
 
 /// Only for this user. On Windows the folder for settings already is.
 fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    fs::remove_file(path).ok();
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options.open(path)?.write_all(bytes)?;
-    Ok(())
+    crate::platform::write_private(path, bytes)
 }
 
 /// Takes as long for a wrong secret as for the right one.

@@ -10,7 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use argon2::Argon2;
+use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce, aead::Aead};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use rand::RngCore;
@@ -25,6 +25,8 @@ use crate::{
 const ENC_MAGIC: &[u8; 8] = b"MRBKENC1";
 const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 24;
+/// Cap decompressed snapshot data to guard against gzip/tar bombs.
+const MAX_UNPACK_BYTES: u64 = 512 * 1024 * 1024;
 
 pub const ENCRYPTION_KEY_LOSS_WARNING: &str = "Marrow does not store your backup passphrase or keep a recovery copy. If you lose this passphrase, encrypted off-device backups cannot be decrypted or restored.";
 
@@ -213,7 +215,10 @@ pub fn decrypt_bytes(blob: &[u8], passphrase: &str) -> Result<Vec<u8>> {
 
 fn derive_key(passphrase: &str, salt: &[u8]) -> Result<[u8; 32]> {
     let mut key = [0u8; 32];
-    Argon2::default()
+    // Pin explicit Argon2id parameters (matching argon2 0.5 defaults) so future upgrades stay compatible.
+    let params = Params::new(19_456, 2, 1, Some(32))
+        .map_err(|err| Error::unknown(format!("Key derivation parameters invalid: {err}")))?;
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
         .hash_password_into(passphrase.as_bytes(), salt, &mut key)
         .map_err(|err| Error::unknown(format!("Key derivation failed: {err}")))?;
     Ok(key)
@@ -420,12 +425,20 @@ fn unpack_snapshot_map(gz_bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
     let decoder = GzDecoder::new(Cursor::new(gz_bytes));
     let mut archive = Archive::new(decoder);
     let mut map = BTreeMap::new();
+    let mut total = 0u64;
     for entry_res in archive.entries()? {
-        let mut entry = entry_res?;
+        let entry = entry_res?;
         let path_str = entry.path()?.to_string_lossy().replace('\\', "/");
         let rel = clean_path(&path_str)?;
+        let remaining = MAX_UNPACK_BYTES.saturating_sub(total);
         let mut data = Vec::new();
-        entry.read_to_end(&mut data)?;
+        entry.take(remaining + 1).read_to_end(&mut data)?;
+        total = total.saturating_add(data.len() as u64);
+        if total > MAX_UNPACK_BYTES {
+            return Err(Error::unknown(
+                "Backup archive exceeds the 512 MB decompression limit",
+            ));
+        }
         map.insert(rel, data);
     }
     Ok(map)
@@ -469,7 +482,8 @@ pub fn diff_snapshot(
     Ok(diffs)
 }
 
-/// Reads one file's bytes from a snapshot (e.g. for diff preview in Monaco).
+/// Reads one file's bytes from a snapshot (e.g. for diff preview in Monaco) without unpacking
+/// the entire archive into memory.
 pub fn read_snapshot_file(
     data_dir: &Path,
     project_root: &Path,
@@ -479,10 +493,26 @@ pub fn read_snapshot_file(
 ) -> Result<Vec<u8>> {
     let rel = clean_path(rel_path)?;
     let (_meta, gz) = load_archive_gz(data_dir, project_root, snapshot_id, passphrase)?;
-    let map = unpack_snapshot_map(&gz)?;
-    map.get(&rel)
-        .cloned()
-        .ok_or_else(|| Error::new(ErrorCode::NotFound, format!("{rel} not in snapshot")))
+    let decoder = GzDecoder::new(Cursor::new(gz));
+    let mut archive = Archive::new(decoder);
+    for entry_res in archive.entries()? {
+        let entry = entry_res?;
+        let path_str = entry.path()?.to_string_lossy().replace('\\', "/");
+        if clean_path(&path_str).ok().as_deref() == Some(rel.as_str()) {
+            let mut data = Vec::new();
+            entry.take(MAX_UNPACK_BYTES + 1).read_to_end(&mut data)?;
+            if data.len() as u64 > MAX_UNPACK_BYTES {
+                return Err(Error::unknown(
+                    "Snapshot file exceeds the 512 MB decompression limit",
+                ));
+            }
+            return Ok(data);
+        }
+    }
+    Err(Error::new(
+        ErrorCode::NotFound,
+        format!("{rel} not in snapshot"),
+    ))
 }
 
 /// Restores a single file from a snapshot, taking an automatic `PreRestore` safety snapshot first.
@@ -573,7 +603,10 @@ pub fn replicate_to_destination(
         BackupDestination::Folder {
             path, encrypted, ..
         } => {
-            let target_dir = PathBuf::from(path).join(&meta.project_name);
+            let safe_project = clean_path(&meta.project_name)
+                .map(|name| name.replace('/', "_"))
+                .unwrap_or_else(|_| "project".to_owned());
+            let target_dir = PathBuf::from(path).join(safe_project);
             fs::create_dir_all(&target_dir)?;
             let (archive_path, file_name) =
                 prepare_off_device_archive(&dir, meta, *encrypted, passphrase)?;

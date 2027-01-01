@@ -169,3 +169,40 @@ export async function diffLines(
     original.dispose();
   }
 }
+
+export interface ModelUndoHandlers {
+  undo: () => void;
+  redo: () => void;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
+  pushStackElement: (original: () => void) => void;
+}
+
+/**
+ * Replaces Monaco's unpublished model undo/redo methods while a file is shared, and returns a
+ * disposer that restores the original methods when leaving the live session.
+ */
+export function patchModelUndo(
+  model: monaco.editor.ITextModel,
+  handlers: ModelUndoHandlers,
+): () => void {
+  const target = model as unknown as Record<string, unknown>;
+  const keys = ["undo", "redo", "canUndo", "canRedo", "pushStackElement"] as const;
+  const saved = keys.map((key) => ({
+    key,
+    own: Object.prototype.hasOwnProperty.call(target, key),
+    descriptor: Object.getOwnPropertyDescriptor(target, key),
+  }));
+  const originalPush = (target["pushStackElement"] as () => void).bind(model);
+  target["undo"] = handlers.undo;
+  target["redo"] = handlers.redo;
+  target["canUndo"] = handlers.canUndo;
+  target["canRedo"] = handlers.canRedo;
+  target["pushStackElement"] = () => handlers.pushStackElement(originalPush);
+  return () => {
+    for (const { key, own, descriptor } of saved) {
+      if (own && descriptor) Object.defineProperty(target, key, descriptor);
+      else delete target[key];
+    }
+  };
+}

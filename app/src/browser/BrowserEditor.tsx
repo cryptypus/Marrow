@@ -10,8 +10,7 @@ import { run } from "../stores/notifications";
 import { type BrowserInput, setBrowserUrl } from "./layout";
 import { browserTitle, normalizeBrowserUrl } from "./url";
 
-const SANDBOX =
-  "allow-scripts allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
+const SANDBOX = "allow-scripts allow-forms allow-same-origin allow-popups allow-modals";
 
 function openExternally(url: string) {
   if ("__TAURI_INTERNALS__" in window) run(() => openUrl(url));
@@ -63,9 +62,18 @@ export default function BrowserEditor({ group, input }: { group: string; input: 
   const navigate = (raw: string) => {
     const url = normalizeBrowserUrl(raw);
     if (!url) {
-      setError("Enter an http or https address, such as localhost:5193.");
+      setError("Enter an http or https address, such as localhost:3000.");
       addressRef.current?.focus();
       return;
+    }
+    try {
+      if (new URL(url).origin === window.location.origin) {
+        setError("Marrow cannot embed its own interface.");
+        addressRef.current?.focus();
+        return;
+      }
+    } catch {
+      // normalizeBrowserUrl already validated URL syntax
     }
     setError(undefined);
     setDraft(url);

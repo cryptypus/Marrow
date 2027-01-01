@@ -1,11 +1,20 @@
 //! The local toolbar and the untrusted page are separate webviews.
 use crate::windows::Windows;
-use std::sync::atomic::{AtomicU64, Ordering};
+use marrow_host::live::net::lock;
+use std::{
+    collections::HashMap,
+    sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, Rect, Url, Webview, WebviewUrl,
     webview::{NewWindowResponse, PermissionResponse, WebviewBuilder},
     window::WindowBuilder,
 };
+
+static PRIVATE_PAGES: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Mutex::default);
 
 fn allowed(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
@@ -89,25 +98,30 @@ pub async fn browser_control(
         if !allowed(&url) {
             return Err("Use HTTP or HTTPS without embedded credentials.".into());
         }
+        let mode_matches = lock(&PRIVATE_PAGES).get(&label).copied() == Some(private);
         if let Some(page) = page {
-            page.navigate(url).map_err(|e| e.to_string())?;
-        } else {
-            let dir = window.state::<Windows>().data_dir.join("browser");
-            let mut builder = WebviewBuilder::new(label, WebviewUrl::External(url))
-                .data_directory(dir)
-                .disable_drag_drop_handler()
-                .on_navigation(allowed)
-                .on_new_window(|_, _| NewWindowResponse::Deny)
-                .on_permission_request(|_, _| PermissionResponse::Deny);
-            builder = if private {
-                builder.incognito(true)
-            } else {
-                builder.profile_identifier(*b"marrow-browser01")
-            };
-            window
-                .add_child(builder, position, bounds)
-                .map_err(|e| e.to_string())?;
+            if mode_matches {
+                page.navigate(url).map_err(|e| e.to_string())?;
+                return Ok(vec![]);
+            }
+            let _ = page.close();
         }
+        let dir = window.state::<Windows>().data_dir.join("browser");
+        let mut builder = WebviewBuilder::new(label.clone(), WebviewUrl::External(url))
+            .data_directory(dir)
+            .disable_drag_drop_handler()
+            .on_navigation(allowed)
+            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .on_permission_request(|_, _| PermissionResponse::Deny);
+        builder = if private {
+            builder.incognito(true)
+        } else {
+            builder.profile_identifier(*b"marrow-browser01")
+        };
+        window
+            .add_child(builder, position, bounds)
+            .map_err(|e| e.to_string())?;
+        lock(&PRIVATE_PAGES).insert(label, private);
         return Ok(vec![]);
     }
     let page = page.ok_or("Open a page first.")?;

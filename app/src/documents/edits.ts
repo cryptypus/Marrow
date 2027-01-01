@@ -93,7 +93,13 @@ export async function applyEdits(
     paths: opened.map(({ path }) => path),
     undone: false,
   };
-  useEdits.setState(({ history }) => ({ history: [...history, entry].slice(-HISTORY_LIMIT) }));
+  useEdits.setState(({ history }) => {
+    const next = [...history, entry];
+    if (next.length > HISTORY_LIMIT) {
+      for (const dropped of next.slice(0, next.length - HISTORY_LIMIT)) details.delete(dropped.id);
+    }
+    return { history: next.slice(-HISTORY_LIMIT) };
+  });
   return lastId;
 }
 

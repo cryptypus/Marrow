@@ -393,7 +393,8 @@ fn run_install_item(
             }
 
             let bytes = fs::read(&archive_path)?;
-            if let Some(expected) = sha256 {
+            let expected_sha = sha256.clone().or_else(|| fetch_official_sha256(url));
+            if let Some(expected) = expected_sha.as_deref() {
                 progress(InstallProgress::Step {
                     item_id: item.id.clone(),
                     tool: item.tool.clone(),
@@ -474,6 +475,9 @@ pub fn extract_tar_gz_safe(bytes: &[u8], dest: &Path, strip: usize) -> Result<()
         let mut data = Vec::new();
         entry.read_to_end(&mut data)?;
         files::write(&out_path, &data, true, true)?;
+        if entry.header().mode().is_ok_and(|mode| mode & 0o111 != 0) {
+            platform::set_executable(&out_path, true)?;
+        }
     }
     Ok(())
 }
@@ -502,8 +506,51 @@ pub fn extract_zip_safe(bytes: &[u8], dest: &Path, strip: usize) -> Result<()> {
         let mut data = Vec::new();
         entry.read_to_end(&mut data)?;
         files::write(&out_path, &data, true, true)?;
+        if entry.unix_mode().is_some_and(|mode| mode & 0o111 != 0) {
+            platform::set_executable(&out_path, true)?;
+        }
     }
     Ok(())
+}
+
+/// Fetches the official published SHA-256 digest for known vendor release URLs.
+fn fetch_official_sha256(url: &str) -> Option<String> {
+    let curl = platform::find_program("curl")?;
+    if let Some((base, file)) = url.rsplit_once('/')
+        && url.starts_with("https://nodejs.org/dist/")
+    {
+        let out = process::run(&process::Run {
+            program: curl.to_string_lossy().into_owned(),
+            args: vec!["-fsSL".to_owned(), format!("{base}/SHASUMS256.txt")],
+            cwd: platform::home(),
+            env: HashMap::new(),
+            input: None,
+        })
+        .ok()?;
+        if out.code == Some(0) {
+            return out.stdout.lines().find_map(|line| {
+                let mut parts = line.split_whitespace();
+                let sum = parts.next()?;
+                let name = parts.next()?;
+                (name == file && sum.len() == 64).then(|| sum.to_owned())
+            });
+        }
+    }
+    if url.starts_with("https://go.dev/dl/") {
+        let out = process::run(&process::Run {
+            program: curl.to_string_lossy().into_owned(),
+            args: vec!["-fsSL".to_owned(), format!("{url}.sha256")],
+            cwd: platform::home(),
+            env: HashMap::new(),
+            input: None,
+        })
+        .ok()?;
+        let sum = out.stdout.trim();
+        if out.code == Some(0) && sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Some(sum.to_owned());
+        }
+    }
+    None
 }
 
 fn strip_path_components(path: &str, strip: usize) -> String {
@@ -1095,16 +1142,19 @@ fn all_language_specs() -> &'static [LanguageSpec] {
             formatter_names: &["dotnet"],
             parse_version: parse_dotnet_version,
             plan_compiler: |wanted, dir| {
-                let channel = wanted.unwrap_or("9.0");
+                let channel = wanted
+                    .and_then(sanitize_version)
+                    .unwrap_or_else(|| "9.0".to_owned());
                 let install_dir = dir.join("dotnet").to_string_lossy().into_owned();
                 let strategy = if cfg!(windows) {
+                    let ps_dir = install_dir.replace('\'', "''");
                     InstallStrategy::Command {
                         program: "powershell".to_owned(),
                         args: vec![
                             "-NoProfile".to_owned(),
                             "-Command".to_owned(),
                             format!(
-                                "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing https://dot.net/v1/dotnet-install.ps1))) -Channel {channel} -InstallDir '{install_dir}'"
+                                "& ([scriptblock]::Create((Invoke-WebRequest -UseBasicParsing https://dot.net/v1/dotnet-install.ps1))) -Channel '{channel}' -InstallDir '{ps_dir}'"
                             ),
                         ],
                     }
@@ -1113,9 +1163,10 @@ fn all_language_specs() -> &'static [LanguageSpec] {
                         program: "sh".to_owned(),
                         args: vec![
                             "-c".to_owned(),
-                            format!(
-                                "curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel {channel} --install-dir '{install_dir}'"
-                            ),
+                            "curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel \"$1\" --install-dir \"$2\"".to_owned(),
+                            "_".to_owned(),
+                            channel.clone(),
+                            install_dir.clone(),
                         ],
                     }
                 };
@@ -1124,7 +1175,7 @@ fn all_language_specs() -> &'static [LanguageSpec] {
                     language: "csharp".to_owned(),
                     role: "compiler".to_owned(),
                     tool: ".NET SDK".to_owned(),
-                    version: channel.to_owned(),
+                    version: channel,
                     source_label: "Official Microsoft dotnet-install".to_owned(),
                     source_url: "https://dot.net/v1/".to_owned(),
                     estimated_size_mb: 210,
@@ -1431,13 +1482,28 @@ fn extract_semver(text: &str) -> Option<String> {
     None
 }
 
+/// Accepts only safe version tokens from untrusted project files (no shell/URL metacharacters).
+pub fn sanitize_version(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_start_matches('v');
+    if trimmed.is_empty()
+        || trimmed.len() > 32
+        || trimmed.contains("..")
+        || !trimmed.bytes().next().is_some_and(|b| b.is_ascii_digit())
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'))
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
 fn parse_node_version(root: &Path) -> (Option<String>, Option<String>) {
     for file in [".nvmrc", ".node-version"] {
-        if let Ok(text) = fs::read_to_string(root.join(file)) {
-            let trimmed = text.trim().trim_start_matches('v').to_owned();
-            if !trimmed.is_empty() {
-                return (Some(trimmed), Some(file.to_owned()));
-            }
+        if let Ok(text) = fs::read_to_string(root.join(file))
+            && let Some(ver) = sanitize_version(&text)
+        {
+            return (Some(ver), Some(file.to_owned()));
         }
     }
     if let Ok(text) = fs::read_to_string(root.join("package.json"))
@@ -1456,11 +1522,10 @@ fn parse_node_version(root: &Path) -> (Option<String>, Option<String>) {
 }
 
 fn parse_python_version(root: &Path) -> (Option<String>, Option<String>) {
-    if let Ok(text) = fs::read_to_string(root.join(".python-version")) {
-        let trimmed = text.trim().to_owned();
-        if !trimmed.is_empty() {
-            return (Some(trimmed), Some(".python-version".to_owned()));
-        }
+    if let Ok(text) = fs::read_to_string(root.join(".python-version"))
+        && let Some(ver) = sanitize_version(&text)
+    {
+        return (Some(ver), Some(".python-version".to_owned()));
     }
     if let Ok(text) = fs::read_to_string(root.join("pyproject.toml")) {
         for line in text.lines() {
@@ -1504,11 +1569,10 @@ fn parse_go_version(root: &Path) -> (Option<String>, Option<String>) {
     if let Ok(text) = fs::read_to_string(root.join("go.mod")) {
         for line in text.lines() {
             let trimmed = line.trim();
-            if let Some(rest) = trimmed.strip_prefix("go ") {
-                let ver = rest.trim().to_owned();
-                if !ver.is_empty() {
-                    return (Some(ver), Some("go.mod".to_owned()));
-                }
+            if let Some(rest) = trimmed.strip_prefix("go ")
+                && let Some(ver) = sanitize_version(rest)
+            {
+                return (Some(ver), Some("go.mod".to_owned()));
             }
         }
     }
@@ -1516,11 +1580,10 @@ fn parse_go_version(root: &Path) -> (Option<String>, Option<String>) {
 }
 
 fn parse_java_version(root: &Path) -> (Option<String>, Option<String>) {
-    if let Ok(text) = fs::read_to_string(root.join(".java-version")) {
-        let trimmed = text.trim().to_owned();
-        if !trimmed.is_empty() {
-            return (Some(trimmed), Some(".java-version".to_owned()));
-        }
+    if let Ok(text) = fs::read_to_string(root.join(".java-version"))
+        && let Some(ver) = sanitize_version(&text)
+    {
+        return (Some(ver), Some(".java-version".to_owned()));
     }
     if let Ok(text) = fs::read_to_string(root.join("pom.xml")) {
         for tag in [
@@ -1552,8 +1615,9 @@ fn parse_dotnet_version(root: &Path) -> (Option<String>, Option<String>) {
             .get("sdk")
             .and_then(|s| s.get("version"))
             .and_then(|v| v.as_str())
+            .and_then(sanitize_version)
     {
-        return (Some(ver.to_owned()), Some("global.json".to_owned()));
+        return (Some(ver), Some("global.json".to_owned()));
     }
     if let Ok(entries) = fs::read_dir(root) {
         for entry in entries.flatten() {
@@ -1658,6 +1722,28 @@ mod tests {
         let out = tempfile::tempdir().unwrap();
         extract_tar_gz_safe(&gz, out.path(), 1).unwrap();
         assert_eq!(fs::read(out.path().join("bin/tool.txt")).unwrap(), data);
+    }
+
+    #[test]
+    fn sanitize_version_rejects_shell_and_path_injection() {
+        assert_eq!(sanitize_version("9.0").as_deref(), Some("9.0"));
+        assert_eq!(sanitize_version("v24.16.0").as_deref(), Some("24.16.0"));
+        assert_eq!(
+            sanitize_version("1.24.0-rc1").as_deref(),
+            Some("1.24.0-rc1")
+        );
+        for bad in [
+            "",
+            "9.0; calc.exe",
+            "9.0 && whoami",
+            "../../etc/passwd",
+            "9.0' -InstallDir 'x",
+            "9.0\nwhoami",
+            "-flag",
+            "$(id)",
+        ] {
+            assert_eq!(sanitize_version(bad), None, "{bad}");
+        }
     }
 
     #[test]

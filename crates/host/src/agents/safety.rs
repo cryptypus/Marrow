@@ -92,6 +92,8 @@ const DOUBTFUL: &[&str] = &[
     "--prefix",
     "--cwd",
     "--dir",
+    "--git-dir",
+    "--work-tree",
 ];
 
 /// What a command is likely to do that cannot be taken back, in a few words.
@@ -267,7 +269,7 @@ fn is_harmless_part(words: &[String]) -> bool {
         return false;
     };
     // `./cargo` or `tools/git` is a file of the project, not the program of that name.
-    if name.contains(['/', '=', ':']) && name != "./gradlew" {
+    if name.contains(['/', '=', ':']) {
         return false;
     }
     if rest
@@ -276,7 +278,11 @@ fn is_harmless_part(words: &[String]) -> bool {
     {
         return false;
     }
-    let name = program(name.trim_start_matches("./"));
+    let name = program(name);
+    // Bare `cd` or `cd -` jumps to `$HOME` or the previous directory outside the project.
+    if name == "cd" && (rest.len() != 1 || rest[0] == "-") {
+        return false;
+    }
     let first = rest.first().map_or("", String::as_str);
     if PACKAGE_MANAGERS.contains(&name) {
         let script = if first == "run" {
@@ -394,6 +400,12 @@ mod tests {
             "&& ls",
             "make install",
             "ls ^",
+            "cd",
+            "cd && ls",
+            "cd - && ls",
+            "git --git-dir=foo status",
+            "git --work-tree=foo status",
+            "./gradlew test",
         ] {
             assert!(!is_harmless(command), "{command}");
         }
