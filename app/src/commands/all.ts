@@ -3,7 +3,13 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 
-import { createSnapshotNow, refreshSnapshots } from "../backups/store";
+import {
+  createSnapshotNow,
+  forgetBackupPassphrase,
+  refreshSnapshots,
+  setBackupPassphrase,
+  useBackups,
+} from "../backups/store";
 import { approveAndInstallToolchains, detectProjectCompilers } from "../compilers/store";
 import { ENCODING_NAMES, type Encoding } from "../documents/encoding";
 import { documentOf, setEncoding } from "../documents/documents";
@@ -99,8 +105,10 @@ import { copy } from "../utils/copy";
 import { EDITOR_COMMANDS } from "./editorCommands";
 import { cycleRegion, reveal } from "./regions";
 import { registerAgentCommands } from "./agentCommands";
+import { registerArchitectureCommands } from "../architecture/commands";
 import { registerBrowserCommands } from "./browserCommands";
 import { registerDebugCommands } from "./debugCommands";
+import { registerPluginCommands } from "../plugins/commands";
 import { executeCommand, registerCommand, registerCommands } from "./registry";
 import { keybindingsFile } from "./shortcuts";
 import { registerViewerCommands } from "./viewerCommands";
@@ -1360,6 +1368,22 @@ function remoteTerminal() {
 }
 
 registerCommands("Backups", {
+  "marrow.backups.toggleAutomatic": {
+    title: "Toggle Automatic Backups",
+    enabled: hasProject,
+    run: () => changeSetting("marrow.backups.enabled", !setting("marrow.backups.enabled")),
+  },
+  "marrow.backups.setPassphrase": {
+    title: "Set Backup Passphrase…",
+    enabled: () => hasProject() && !useBackups.getState().busy,
+    run: setBackupPassphrase,
+  },
+  "marrow.backups.forgetPassphrase": {
+    title: "Forget Backup Passphrase",
+    enabled: () =>
+      hasProject() && !useBackups.getState().busy && useBackups.getState().passphrase !== "",
+    run: forgetBackupPassphrase,
+  },
   "marrow.backups.createSnapshot": {
     title: "Create Snapshot Now",
     enabled: hasProject,
@@ -1427,9 +1451,18 @@ registerCommand("marrow.problem.copy", {
   hidden: true,
   run: ({ message }) => copy(message, "message"),
 });
+registerCommand("workbench.action.showAllSymbols", {
+  category: "Go",
+  title: "Go to Symbol in Project…",
+  keys: "mod+t",
+  enabled: () => projectRoot() !== null,
+  run: () => useOverlay.getState().show({ kind: "palette", text: "#" }),
+});
 registerAgentCommands(showView);
+registerArchitectureCommands();
 registerBrowserCommands();
 registerDebugCommands(showView);
 registerViewerCommands();
+registerPluginCommands();
 setCanPaste(() => clipboard !== undefined);
 defineMenus();

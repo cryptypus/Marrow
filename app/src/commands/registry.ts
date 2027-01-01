@@ -4,6 +4,7 @@
  * `keybindings.json` files keep working.
  */
 import type { Part } from "../layout/parts";
+import type { CallTarget } from "../languages/calls";
 import { messageOf } from "../host/bridge";
 import type { Places } from "../menus/places";
 import { notify } from "../stores/notifications";
@@ -11,10 +12,12 @@ import type { ViewKind } from "../viewers/kinds";
 
 /** Commands that take an argument, and which. All others take none. */
 export interface CommandArguments {
+  "marrow.debug.toggleException": { sessionId: number; filter: string };
   "explorer.newFile": string | undefined;
   "explorer.drop": { paths: string[]; folder: string; copy: boolean };
   "marrow.files.openDropped": { paths: string[]; group?: string };
   "explorer.newFolder": string | undefined;
+  "marrow.architecture.calls": CallTarget | undefined;
   "marrow.agents.dismiss": string;
   "vscode.open": {
     path: string;
@@ -55,6 +58,9 @@ export interface CommandArguments {
   "marrow.browser.open": { url?: string } | undefined;
   "simpleBrowser.show": { url?: string } | undefined;
   "marrow.browser.new": { url?: string } | undefined;
+  "marrow.plugins.remove": { id: string };
+  "marrow.plugins.applyAppearance": { id: string | null };
+  "marrow.plugins.buttons": { place: "toolbar" | "statusBar" };
 }
 
 export type CommandArgs<I extends string> = I extends keyof CommandArguments

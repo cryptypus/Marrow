@@ -12,6 +12,7 @@ import { startFixes } from "../agents/fixed";
 import { startChat } from "../agents/chat";
 import { startCompletions } from "../agents/completions";
 import { startFollowingAgents } from "../agents/follow";
+import { resumeLocalModel, syncLocalModel } from "../agents/localModels";
 import { startAgents } from "../agents/store";
 import { startBackupScheduler } from "../backups/store";
 import { detectProjectCompilers } from "../compilers/store";
@@ -21,8 +22,8 @@ import { startParts } from "../components/parts";
 import { loadShortcuts, rebuildShortcuts, shortcutsChanged } from "../commands/shortcuts";
 import { flushBackups } from "../documents/backups";
 import { filesChanged, onDidOpen, useDocuments } from "../documents/documents";
-import { applyTheme } from "../editors/monaco";
-import { watchIndentation } from "../editors/options";
+import { applyTheme, monaco } from "../editors/monaco";
+import { codeFont, watchIndentation } from "../editors/options";
 import { onGitFailure } from "../git/actions";
 import { refreshGit, refreshGitSoon, useGit } from "../git/store";
 import { host, messageOf, nextId, type Target, type WatchEvent } from "../host/bridge";
@@ -30,6 +31,7 @@ import { startLanguages, stopServers, tellServers } from "../languages/servers";
 import { startLiveProjects } from "../live/start";
 import { allTabs } from "../layout/editors";
 import { watchProblems } from "../panels/markers";
+import { paintPluginAppearance, pluginAppearance, usePlugins } from "../plugins/store";
 import { useEditors } from "../stores/editors";
 import { openFile, setBeforeLeaving, watchDocuments } from "../stores/files";
 import { notify, run } from "../stores/notifications";
@@ -51,10 +53,11 @@ const system = window.matchMedia("(prefers-color-scheme: light)");
 const systemContrast = window.matchMedia("(prefers-contrast: more)");
 
 function showTheme() {
-  const chosen = setting("workbench.colorTheme");
+  const chosen = pluginAppearance()?.base ?? setting("workbench.colorTheme");
   const brightness = system.matches ? "light" : "dark";
   const like = systemContrast.matches ? `high-contrast-${brightness}` : brightness;
   document.documentElement.dataset["theme"] = chosen === "system" ? like : chosen;
+  paintPluginAppearance();
   applyTheme();
   restyleTerminals();
 }
@@ -67,6 +70,14 @@ export async function start() {
   useProject.setState({ boot, root });
   await loadSettings(boot.dataDir, root);
   showTheme();
+  usePlugins.subscribe((state, before) => {
+    const appearance = pluginAppearance(state);
+    if (appearance === pluginAppearance(before)) return;
+    showTheme();
+    const fontFamily = codeFont(useSettings.getState().values);
+    const fontSize = appearance?.codeSize ?? setting("editor.fontSize");
+    for (const editor of monaco.editor.getEditors()) editor.updateOptions({ fontFamily, fontSize });
+  });
   startParts();
   system.addEventListener("change", showTheme);
   systemContrast.addEventListener("change", showTheme);
@@ -87,6 +98,15 @@ export async function start() {
     if (values["window.zoomLevel"] !== before.values["window.zoomLevel"]) void applyZoom();
     if (values["files.exclude"] !== before.values["files.exclude"]) void loadTree();
     if (values["git.enabled"] !== before.values["git.enabled"]) void refreshGit();
+    const chat = values["ai.models"][values["ai.model.chat"]];
+    const previousChat = before.values["ai.models"][before.values["ai.model.chat"]];
+    if (
+      values["ai.enabled"] !== before.values["ai.enabled"] ||
+      chat?.model !== previousChat?.model ||
+      chat?.url !== previousChat?.url ||
+      chat?.provider !== previousChat?.provider
+    )
+      run(syncLocalModel);
   });
 
   // The terminal panel may be open from last time and needs a shell at once.
@@ -127,6 +147,7 @@ function openTargets(targets: Target[]) {
 
 /** What can wait until the window is drawn. */
 export async function startLater() {
+  run(resumeLocalModel);
   if (setting("window.zoomLevel") !== 0) void applyZoom();
   await Promise.all([loadTree(), refreshGit(), watchDisk()]);
   startLanguages();
