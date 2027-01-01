@@ -88,8 +88,8 @@ export function Tree(props: TreeProps) {
   const typed = useRef({ text: "", at: 0 });
   const [dropRow, setDropRow] = useState<string>();
   const { expandOnHover } = props;
-  const hovered = dropRow && rows.find((row) => row.id === dropRow)?.expanded === false
-    ? dropRow : undefined;
+  const hovered =
+    dropRow && rows.find((row) => row.id === dropRow)?.expanded === false ? dropRow : undefined;
   useEffect(() => {
     if (!hovered || !expandOnHover) return;
     const timer = window.setTimeout(() => expandOnHover(hovered), 600);
@@ -323,7 +323,7 @@ function Row({ id, row, top, selected, focused, dropping, flat, ...events }: Row
       aria-expanded={row.expanded}
       tabIndex={-1}
       data-row={row.id}
-      draggable={onDragStart !== undefined && !row.input}
+      data-internal-drag={onDragStart !== undefined && !row.input ? "" : undefined}
       className={`group/row absolute inset-x-0 flex h-[22px] items-center gap-1.5 pr-2.5 whitespace-nowrap ${
         dropping ? "bg-active" : selected ? "bg-hover group-focus/tree:bg-active" : "hover:bg-hover"
       } ${focused ? "group-focus-visible/tree:outline group-focus-visible/tree:-outline-offset-1 group-focus-visible/tree:outline-accent" : ""} ${

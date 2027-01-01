@@ -13,6 +13,7 @@ import type { ViewKind } from "../viewers/kinds";
 export interface CommandArguments {
   "explorer.newFile": string | undefined;
   "explorer.drop": { paths: string[]; folder: string; copy: boolean };
+  "marrow.files.openDropped": { paths: string[]; group?: string };
   "explorer.newFolder": string | undefined;
   "marrow.agents.dismiss": string;
   "vscode.open": {

@@ -187,9 +187,7 @@ fn create(app: &AppHandle, saved: Saved, files: Vec<Target>) -> tauri::Result<()
         .background_color(Color(13, 16, 23, 255))
         .data_directory(windows.data_dir.join("webview"))
         // Only Marrow's own page runs here, and Paste in its menus must not ask first.
-        .enable_clipboard_access()
-        // The interface handles dragging files itself.
-        .disable_drag_drop_handler();
+        .enable_clipboard_access();
     #[cfg(target_os = "macos")]
     {
         builder = builder

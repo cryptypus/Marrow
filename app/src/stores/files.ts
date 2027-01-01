@@ -19,7 +19,7 @@ import { encode } from "../documents/encoding";
 import { prepareSave } from "../documents/prepareSave";
 import { editorOfGroup } from "../editors/active";
 import { monaco } from "../editors/monaco";
-import { host } from "../host/bridge";
+import { host, messageOf } from "../host/bridge";
 import {
   activate,
   activeTab,
@@ -34,9 +34,9 @@ import {
   replaceInputs,
   type Tab,
 } from "../layout/editors";
-import { baseName, join } from "../utils/paths";
+import { baseName, join, pathKey } from "../utils/paths";
 import { useEditors } from "./editors";
-import { run } from "./notifications";
+import { notify, run } from "./notifications";
 import { ask } from "./overlay";
 import { projectRoot, useProject } from "./project";
 
@@ -94,6 +94,25 @@ export function openInput(input: DocumentInput, options: OpenFileOptions = {}) {
 
 export const openFile = (path: string, options?: OpenFileOptions) =>
   openInput({ type: "file", path }, options);
+
+/** Opens OS file drops in place. Folders open separately so the current project stays open. */
+export async function openDropped(paths: string[], group?: string) {
+  const unique = [...new Map(paths.map((path) => [pathKey(path), path])).values()];
+  const entries = await Promise.allSettled(unique.map((path) => host.stat(path)));
+  for (const [index, path] of unique.entries()) {
+    const entry = entries[index];
+    if (!entry) continue;
+    try {
+      if (entry.status === "rejected") throw entry.reason;
+      if (entry.value.type & 2) await openFolder(path, true);
+      else if (entry.value.type & 1) {
+        openFile(path, group && useEditors.getState().layout.groups[group] ? { group } : undefined);
+      } else throw new Error("Only files and folders can be opened.");
+    } catch (error) {
+      notify(`Could not open ${baseName(path)}. ${messageOf(error)}`);
+    }
+  }
+}
 
 /** A new file that is not saved anywhere yet, with a text if one is given. */
 export async function newUntitled(text?: string, language?: string) {

@@ -1,5 +1,6 @@
 /** Starts everything in the order it depends on each other. */
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { TauriEvent } from "@tauri-apps/api/event";
 
 import "../commands/all";
 
@@ -15,6 +16,7 @@ import { startAgents } from "../agents/store";
 import { startBackupScheduler } from "../backups/store";
 import { detectProjectCompilers } from "../compilers/store";
 import { applyZoom } from "../commands/all";
+import { runCommand } from "../commands/registry";
 import { startParts } from "../components/parts";
 import { loadShortcuts, rebuildShortcuts, shortcutsChanged } from "../commands/shortcuts";
 import { flushBackups } from "../documents/backups";
@@ -41,6 +43,7 @@ import { activePatterns } from "../utils/globs";
 import { baseName, isInside, join, parentOf, pathKey, setPlatform } from "../utils/paths";
 import { viewedFilesChanged } from "../viewers/file";
 import { documentEdited, watchFocus } from "./autosave";
+import { startInternalDrag } from "./internalDrag";
 import { startMacMenu } from "./macMenu";
 import { publishState } from "./state";
 
@@ -59,6 +62,7 @@ function showTheme() {
 export async function start() {
   const boot = await host.boot();
   setPlatform(boot.platform);
+  startInternalDrag();
   const root = boot.folder;
   useProject.setState({ boot, root });
   await loadSettings(boot.dataDir, root);
@@ -91,6 +95,20 @@ export async function start() {
   openTargets(boot.files);
   // Files named on the command line, while their folder is already open here.
   void getCurrentWindow().listen<Target[]>("open-files", ({ payload }) => openTargets(payload));
+  run(() =>
+    getCurrentWindow().listen<{ paths: string[]; position: { x: number; y: number } }>(
+      TauriEvent.DRAG_DROP,
+      ({ payload: { paths, position } }) => {
+        const group = document
+          .elementFromPoint(
+            position.x / window.devicePixelRatio,
+            position.y / window.devicePixelRatio,
+          )
+          ?.closest<HTMLElement>("[data-group]")?.dataset["group"];
+        runCommand("marrow.files.openDropped", { paths, ...(group ? { group } : {}) });
+      },
+    ),
+  );
   if (allTabs(useEditors.getState().layout).length === 0 && root === null) {
     const { welcomed } = useSession.getState();
     useEditors.getState().open({ type: welcomed ? "welcome" : "setup" });
@@ -130,13 +148,42 @@ export async function startLater() {
 async function watchDisk() {
   const { boot, root } = useProject.getState();
   const excludes = activePatterns(setting("files.watcherExclude"));
+  let recovering = false;
+  let needsRefresh = false;
+  const recover = async () => {
+    needsRefresh = true;
+    if (recovering) return;
+    recovering = true;
+    try {
+      while (needsRefresh) {
+        needsRefresh = false;
+        const paths = allTabs(useEditors.getState().layout).flatMap(({ input }) =>
+          input.type === "file" ? [input.path] : [],
+        );
+        const documents = Object.values(useDocuments.getState().all).flatMap(({ input }) =>
+          input.type === "file" ? [input.path] : [],
+        );
+        const checked = filesChanged(documents);
+        viewedFilesChanged(paths);
+        await Promise.all([
+          checked,
+          loadTree(),
+          loadSettings(boot.dataDir, root),
+          loadShortcuts(),
+          refreshGit(),
+        ]);
+      }
+    } finally {
+      recovering = false;
+    }
+  };
   const listen = (event: WatchEvent) => {
     if (event.event === "lost") {
-      notify(`Changes by other programs are no longer noticed: ${event.message}`);
+      run(recover);
       return;
     }
     const paths = event.changes.map(({ path }) => path);
-    filesChanged(paths);
+    void filesChanged(paths);
     viewedFilesChanged(paths);
     settingsChanged(paths);
     shortcutsChanged(paths);

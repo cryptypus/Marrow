@@ -340,7 +340,7 @@ function TabView({ group, tab, active, focused, marker }: TabViewProps) {
         aria-label={dirty ? `${title}, not saved` : title}
         tabIndex={active ? 0 : -1}
         title={tab.input.type === "browser" ? tab.input.url || title : (path ?? title)}
-        draggable
+        data-internal-drag=""
         className={`group relative flex max-w-64 flex-none items-center gap-1.5 border-r border-background pr-1.5 pl-3 ${
           active ? "bg-editor" : "text-secondary hover:text-primary"
         } ${active && !focused ? "text-secondary" : ""}`}

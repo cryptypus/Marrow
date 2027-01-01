@@ -427,48 +427,63 @@ async function check(id: string) {
   const text = texts.get(id);
   const state = documentState(id);
   if (!text || state?.input.type !== "file" || state.live) return;
+  const savedTime = text.mtime;
+  const current = () => {
+    const latest = documentState(id);
+    if (texts.get(id) === text && text.mtime === savedTime && !latest?.live) return latest;
+  };
   let mtime: number;
   try {
     ({ mtime } = await host.stat(state.input.path));
-  } catch {
+  } catch (error) {
+    if (!isHostError(error) || error.code !== "EntryNotFound") throw error;
+    if (!current()) return;
     // The text is kept here, and now this is the only copy.
     text.savedVersion = -1;
     patch(id, { missing: true, dirty: true, conflict: false });
     scheduleBackup(id, text.model.getValueLength(), () => backupOf(id));
     return;
   }
-  if (mtime === text.mtime && !state.missing) return;
-  if (state.dirty && !state.missing) {
-    const decoded = decode(await host.read(state.input.path));
-    // The same text was written, so there is nothing to decide.
-    if (decoded?.text === text.model.getValue()) {
-      text.mtime = mtime;
-      text.savedVersion = text.model.getAlternativeVersionId();
-      patch(id, { dirty: false, conflict: false });
-      deleteBackup(id);
-    } else patch(id, { conflict: true });
-    return;
-  }
-  if (state.missing) {
-    const decoded = decode(await host.read(state.input.path));
+  if (!current() || (mtime === savedTime && !documentState(id)?.missing)) return;
+  const decoded = decode(await host.read(state.input.path));
+  // The user may type while the read is in flight. Decide using the current buffer.
+  const latest = current();
+  if (!latest) return;
+  if (latest.dirty || latest.missing) {
     if (decoded?.text !== text.model.getValue()) {
       patch(id, { missing: false, conflict: true });
       return;
     }
+  } else {
+    if (!decoded) {
+      patch(id, { conflict: true });
+      return;
+    }
+    replaceText(text.model, decoded.text);
   }
-  await revertDocument(id);
+  text.mtime = mtime;
+  text.savedVersion = text.model.getAlternativeVersionId();
+  patch(id, {
+    dirty: false,
+    conflict: false,
+    missing: false,
+    ...(decoded ? { encoding: decoded.encoding } : {}),
+  });
+  deleteBackup(id);
 }
 
 /** Call with files that changed on the disk. */
-export function filesChanged(paths: string[]) {
+export async function filesChanged(paths: string[]) {
   const changed = new Set(paths.map(pathKey));
-  for (const state of Object.values(useDocuments.getState().all)) {
-    if (state.input.type !== "file") continue;
-    const { path } = state.input;
-    const affected = changed.has(pathKey(path)) || paths.some((folder) => isInside(path, folder));
-    // A file being written can be unreadable for a moment. Its next change checks it again.
-    if (affected) check(state.id).catch((error: unknown) => console.warn(error));
-  }
+  await Promise.all(
+    Object.values(useDocuments.getState().all).map(async (state) => {
+      if (state.input.type !== "file") return;
+      const { path } = state.input;
+      const affected = changed.has(pathKey(path)) || paths.some((folder) => isInside(path, folder));
+      // A file being written can be unreadable for a moment. Its next change checks it again.
+      if (affected) await check(state.id).catch((error: unknown) => console.warn(error));
+    }),
+  );
 }
 
 export function setEncoding(id: string, encoding: Encoding) {

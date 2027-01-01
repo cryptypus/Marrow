@@ -41,6 +41,7 @@ import {
   closeTabsAsking,
   newUntitled,
   openFile,
+  openDropped,
   openFolder,
   revert,
   save,
@@ -143,6 +144,11 @@ registerCommand("vscode.openFolder", {
   title: "Open Folder…",
   keys: "mod+k mod+o",
   run: (options) => openFolder(options?.path, options?.newWindow),
+});
+registerCommand("marrow.files.openDropped", {
+  title: "Open Dropped Files",
+  hidden: true,
+  run: ({ paths, group }) => openDropped(paths, group),
 });
 registerCommand("vscode.diff", {
   title: "Compare with Git",
