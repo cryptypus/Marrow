@@ -1,5 +1,5 @@
 /** Several copies of the app that take each other for different people on one network. */
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -68,11 +68,13 @@ export async function launchAs(
   more: object = {},
 ): Promise<Someone> {
   const me = net.people[index]!;
-  const joined = join(dataDir, "joined");
+  // Use the full native path so settings.json and project paths match on Windows 8.3 TEMP dirs.
+  const data = realpathSync.native(dataDir);
+  const joined = join(data, "joined");
   mkdirSync(joined, { recursive: true });
   const settings = { "live.folder": joined, "marrow.languageServers": {}, ...more };
-  writeFileSync(join(dataDir, "settings.json"), JSON.stringify(settings), { flag: "a" });
-  writeFileSync(join(dataDir, "settings.json"), JSON.stringify(settings));
-  const app = await launch([...words, "--fake-tailnet", net.file, me.ip], dataDir);
+  writeFileSync(join(data, "settings.json"), JSON.stringify(settings), { flag: "a" });
+  writeFileSync(join(data, "settings.json"), JSON.stringify(settings));
+  const app = await launch([...words, "--fake-tailnet", net.file, me.ip], data);
   return Object.assign(app, { me, joined });
 }

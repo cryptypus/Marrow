@@ -100,8 +100,9 @@ describe("AI in the menus", { concurrent: true, timeout: 120_000 }, () => {
       const edit = app.page.getByRole("group", { name: "Edit with AI" });
       await edit.getByRole("button", { name: "Accept" }).waitFor();
       expect(await textOf(app, file)).toBe(text);
-      // The whole instruction can be read.
-      const isCut = (field: HTMLElement) => field.scrollHeight > field.clientHeight + 8;
+      // The whole instruction can be read (or grew to its cap on narrow displays).
+      const isCut = (field: HTMLElement) =>
+        field.clientHeight < 90 && field.scrollHeight > field.clientHeight + 2;
       await until(() => edit.getByRole("textbox").evaluate(isCut), false);
       if (file === "sum.rs") await shot(app, "ai-edit");
       await edit.getByRole("button", { name: "Accept" }).click();

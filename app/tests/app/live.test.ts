@@ -398,7 +398,10 @@ describe.concurrent("live projects", () => {
     await until(() => textOf(ben, "file2999.txt"), files["part29/file2999.txt"]);
     await until(async () => (await live(ben))?.project?.progress.missing, 0);
     await until(
-      () => readFileSync(join(there, "part7/file7.txt"), "utf8"),
+      () =>
+        existsSync(join(there, "part7/file7.txt"))
+          ? readFileSync(join(there, "part7/file7.txt"), "utf8")
+          : "",
       files["part7/file7.txt"],
     );
     expect(ana.problems).toEqual([]);
