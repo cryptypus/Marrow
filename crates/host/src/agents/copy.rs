@@ -26,8 +26,8 @@ pub trait Source: Sync {
     fn unsaved(&self) -> Vec<String>;
 }
 
-/// Made by tools and large, so a copy uses the ones of the project.
-const LINKED: &[&str] = &["node_modules", ".venv", "venv"];
+/// Older copies linked these dependency folders back to the project.
+const LEGACY_LINKS: &[&str] = &["node_modules", ".venv", "venv"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +66,31 @@ pub struct Copy {
 fn stamp(path: &Path) -> Option<Stamp> {
     let meta = fs::symlink_metadata(path).ok()?;
     meta.is_file().then(|| (meta.len(), share::modified(&meta)))
+}
+
+fn unlink_legacy_dependencies(folder: &Path) -> Result<()> {
+    if platform::is_reparse_or_symlink(&fs::symlink_metadata(folder)?) {
+        return Err(Error::unknown("The command copy must be a regular folder"));
+    }
+    let mut pending = vec![folder.to_owned()];
+    while let Some(folder) = pending.pop() {
+        for entry in fs::read_dir(folder)? {
+            let entry = entry?;
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path)?;
+            let is_dependency = LEGACY_LINKS
+                .iter()
+                .any(|name| entry.file_name().eq_ignore_ascii_case(name));
+            if is_dependency {
+                if platform::is_reparse_or_symlink(&meta) {
+                    platform::unlink_folder(&path)?;
+                }
+            } else if meta.is_dir() && !platform::is_reparse_or_symlink(&meta) {
+                pending.push(path);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Whether an agent may see a path, by the rules for what is shared.
@@ -256,6 +281,7 @@ impl Copy {
         let folder = self.folder();
         fs::create_dir_all(&folder)?;
         if self.copied.is_empty() {
+            unlink_legacy_dependencies(&folder)?;
             // What an earlier start of Marrow left there may be old.
             let known: HashSet<&String> = self.changes.keys().collect();
             let mut rules = Rules::new(&folder, config.clone());
@@ -346,22 +372,6 @@ impl Copy {
             self.copied.remove(&path);
             if !self.changes.contains_key(&path) {
                 fs::remove_file(folder.join(&path)).ok();
-            }
-        }
-        let folders = entries
-            .iter()
-            .filter(|entry| entry.folder)
-            .map(|entry| entry.path.as_str());
-        for parent in std::iter::once("").chain(folders) {
-            for name in LINKED {
-                let (from, to) = (
-                    self.root.join(parent).join(name),
-                    folder.join(parent).join(name),
-                );
-                if from.is_dir() && fs::symlink_metadata(&to).is_err() {
-                    // Without them some commands fail, and say so themselves.
-                    platform::link_folder(&from, &to).ok();
-                }
             }
         }
         Ok(())
@@ -593,7 +603,7 @@ mod tests {
         assert!(folder.join("src/a.txt").is_file());
         assert!(!folder.join(".env").exists());
         assert_eq!(fs::read(folder.join("b.txt")).unwrap(), b"mine\n");
-        assert!(folder.join("node_modules/x/index.js").is_file());
+        assert!(!folder.join("node_modules").exists());
         assert_eq!(copy.gather(&disk, &config).unwrap(), Vec::<String>::new());
         fs::write(folder.join("src/a.txt"), "formatted\n").unwrap();
         fs::write(folder.join("made.txt"), "made\n").unwrap();
@@ -610,10 +620,32 @@ mod tests {
         copy.fill(&disk, &config).unwrap();
         assert!(folder.join("c.txt").is_file());
         assert_eq!(fs::read(folder.join("src/a.txt")).unwrap(), b"formatted\n");
-        // Throwing it away leaves what it links to alone.
+        // Throwing the copy away leaves the original dependencies alone.
         copy.clear().unwrap();
         assert!(!folder.exists());
         assert!(disk.0.join("node_modules/x/index.js").is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_copy_drops_dependency_links_without_touching_the_target() {
+        let (_dir, disk, mut copy) = project();
+        let modules = disk.0.join("node_modules");
+        fs::create_dir_all(&modules).unwrap();
+        fs::write(modules.join("index.js"), "original").unwrap();
+        let config = FilterConfig::default();
+        let old_folder = copy.folder().join("removed-from-project");
+        fs::create_dir_all(&old_folder).unwrap();
+        let link = old_folder.join("node_modules");
+        std::os::unix::fs::symlink(&modules, &link).unwrap();
+
+        copy.fill(&disk, &config).unwrap();
+
+        assert!(fs::symlink_metadata(link).is_err());
+        assert_eq!(
+            fs::read_to_string(modules.join("index.js")).unwrap(),
+            "original"
+        );
     }
 
     #[test]

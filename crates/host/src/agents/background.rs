@@ -87,7 +87,8 @@ impl Job {
                 When::At { at } => now >= at,
                 // One that was missed while Marrow was closed is done once, not many times.
                 When::Every { minutes } => {
-                    now.saturating_sub(self.last) >= minutes.max(SHORTEST_MINUTES) * MINUTE
+                    now.saturating_sub(self.last)
+                        >= minutes.max(SHORTEST_MINUTES).saturating_mul(MINUTE)
                 }
                 When::Commit => commit.is_some() && commit != self.seen.as_deref(),
             }

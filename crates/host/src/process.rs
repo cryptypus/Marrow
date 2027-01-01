@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    io::Write,
+    io::{Read, Write},
     path::PathBuf,
     process::{Command, Stdio},
     thread,
@@ -53,6 +53,24 @@ pub fn run(run: &Run) -> Result<Output> {
     run_among(run, None)
 }
 
+/// Cap captured stdout/stderr per invocation to prevent OOM from noisy subprocesses.
+const MAX_OUTPUT_BYTES: usize = 16 * 1024 * 1024;
+
+fn read_bounded(mut pipe: impl Read) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut buf = [0u8; 8192];
+    while let Ok(n) = pipe.read(&mut buf) {
+        if n == 0 {
+            break;
+        }
+        if kept.len() < MAX_OUTPUT_BYTES {
+            let take = n.min(MAX_OUTPUT_BYTES - kept.len());
+            kept.extend_from_slice(&buf[..take]);
+        }
+    }
+    kept
+}
+
 /// `families` can end it, and has what it leaves behind.
 pub fn run_among(run: &Run, families: Option<&Families>) -> Result<Output> {
     let mut command = command(&run.program)?;
@@ -79,14 +97,20 @@ pub fn run_among(run: &Run, families: Option<&Families>) -> Result<Output> {
         .take()
         .zip(run.input.clone())
         .map(|(mut stdin, input)| thread::spawn(move || stdin.write_all(input.as_bytes()).ok()));
-    let output = child.wait_with_output()?;
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let out_thread = stdout_pipe.map(|pipe| thread::spawn(move || read_bounded(pipe)));
+    let err_thread = stderr_pipe.map(|pipe| thread::spawn(move || read_bounded(pipe)));
+    let status = child.wait()?;
     if let Some(writing) = writing {
         writing.join().ok();
     }
+    let stdout = out_thread.and_then(|t| t.join().ok()).unwrap_or_default();
+    let stderr = err_thread.and_then(|t| t.join().ok()).unwrap_or_default();
     Ok(Output {
-        code: output.status.code(),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        code: status.code(),
+        stdout: String::from_utf8_lossy(&stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&stderr).into_owned(),
     })
 }
 

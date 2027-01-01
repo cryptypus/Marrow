@@ -124,7 +124,7 @@ impl Terminal {
             let code = child.wait().ok().map(|status| status.exit_code());
             // On Windows the device stays open until it is told to close, so output ends here
             // rather than at the end of the stream. Give the last of it a moment to arrive.
-            if cfg!(windows) {
+            if crate::platform::IS_WINDOWS {
                 thread::sleep(std::time::Duration::from_millis(100));
                 *lock(&ending.unread) = None;
                 ending.changed.notify_all();
@@ -206,11 +206,15 @@ fn read_output(mut reader: Box<dyn Read + Send>, flow: &Flow, notify: &dyn Fn(Te
         if data.is_empty() {
             continue;
         }
-        let mut unread = lock(&flow.unread);
-        if let Some(unread) = unread.as_mut() {
-            *unread += data.encode_utf16().count();
+        {
+            let mut unread = lock(&flow.unread);
+            let Some(count) = unread.as_mut() else {
+                break;
+            };
+            *count += data.encode_utf16().count();
         }
         notify(TerminalEvent::Data { data });
+        let mut unread = lock(&flow.unread);
         while unread.is_some_and(|unread| unread > MOST_UNREAD) {
             unread = flow
                 .changed
@@ -254,7 +258,11 @@ mod tests {
     fn start() -> (Terminal, mpsc::Receiver<TerminalEvent>) {
         // Use a known shell whose syntax matches the test commands, rather than whichever shell
         // happens to be listed last in `/etc/shells` (such as `pwsh` on Linux CI runners).
-        let shell = if cfg!(windows) { "cmd" } else { "/bin/sh" };
+        let shell = if crate::platform::IS_WINDOWS {
+            "cmd"
+        } else {
+            "/bin/sh"
+        };
         let (send, receive) = mpsc::channel();
         let launch = Launch {
             program: shell.to_owned(),
@@ -290,7 +298,7 @@ mod tests {
     #[test]
     fn a_shell_runs_answers_and_ends() {
         let (terminal, receive) = start();
-        let ask: &[u8] = if cfg!(windows) {
+        let ask: &[u8] = if crate::platform::IS_WINDOWS {
             b"echo [%MARROW_TEST%]\r"
         } else {
             b"echo \"[$MARROW_TEST]\"\r"
@@ -316,7 +324,7 @@ mod tests {
         let site = crate::platform::family::tests::Site::new();
         let (terminal, receive) = start();
         let folder = site.dir.path().display();
-        let line = if cfg!(windows) {
+        let line = if crate::platform::IS_WINDOWS {
             format!("cd /d \"{folder}\" && node start.js && echo sta^rted\r")
         } else {
             format!("cd '{folder}' && node start.js && echo sta''rted\r")

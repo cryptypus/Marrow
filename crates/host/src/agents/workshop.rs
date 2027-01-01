@@ -1017,20 +1017,26 @@ impl Workshop {
         }
         let (tell, told) = mpsc::channel();
         let number = self.number();
-        lock(&self.questions).push((
-            Question {
-                number,
-                agent: seat.id.clone(),
-                name: seat.name.clone(),
-                kind,
-                title: title.to_owned(),
-                detail: detail.to_owned(),
-                danger: danger.map(str::to_owned),
-                can_last: matches!(kind, Kind::Run | Kind::Tool),
-                at: now(),
-            },
-            tell,
-        ));
+        {
+            let mut questions = lock(&self.questions);
+            if seat.stop.load(Ordering::Acquire) {
+                return Err("Stopped.".to_owned());
+            }
+            questions.push((
+                Question {
+                    number,
+                    agent: seat.id.clone(),
+                    name: seat.name.clone(),
+                    kind,
+                    title: title.to_owned(),
+                    detail: detail.to_owned(),
+                    danger: danger.map(str::to_owned),
+                    can_last: matches!(kind, Kind::Run | Kind::Tool),
+                    at: now(),
+                },
+                tell,
+            ));
+        }
         self.show_seat(seat, Mood::Asking, title);
         self.changed();
         let decision = told.recv();
@@ -1564,8 +1570,10 @@ impl Workshop {
                 lock(&seat.state).left = None;
                 self.act_quietly(Some(&seat.id), Act::Leave);
                 // A copy with work in it waits for its agent.
-                if lock(&seat.copy).is_empty() {
-                    lock(&seat.copy).clear().ok();
+                let mut copy = lock(&seat.copy);
+                if copy.is_empty() {
+                    copy.clear().ok();
+                    drop(copy);
                     lock(&self.seats).remove(&seat.id);
                 }
                 self.changed();

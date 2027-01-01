@@ -69,6 +69,7 @@ struct Guest {
     workshop: Arc<Workshop>,
     seat: Arc<Seat>,
     connections: usize,
+    last_used: Instant,
 }
 
 pub struct Door {
@@ -245,11 +246,27 @@ impl Hall {
         Ok(())
     }
 
+    fn prune_guests(&self, now: Instant) {
+        let expired: Vec<_> = lock(&self.guests)
+            .extract_if(|_, guest| {
+                guest.connections == 0
+                    && now.saturating_duration_since(guest.last_used)
+                        >= Duration::from_secs(30 * 60)
+                    && lock(&guest.seat.state).pending.is_empty()
+            })
+            .map(|(_, guest)| guest)
+            .collect();
+        for guest in expired {
+            guest.workshop.stand_up(&guest.seat);
+        }
+    }
+
     fn seat(
         &self,
         visit: &Visit,
         stays: bool,
     ) -> std::result::Result<(Arc<Workshop>, Arc<Seat>), String> {
+        self.prune_guests(Instant::now());
         let workshop = (self.find)(&visit.folder)?;
         let mut guests = lock(&self.guests);
         let known = guests
@@ -258,6 +275,7 @@ impl Hall {
             .filter(|guest| workshop.seat(&guest.seat.id).is_ok());
         if let Some(guest) = known {
             guest.connections += usize::from(stays);
+            guest.last_used = Instant::now();
             if let Some(session) = &visit.session {
                 guest.seat = workshop.return_to(&guest.seat, session);
             }
@@ -273,6 +291,7 @@ impl Hall {
                 workshop: Arc::clone(&workshop),
                 seat: Arc::clone(&seat),
                 connections: usize::from(stays),
+                last_used: Instant::now(),
             },
         );
         Ok((workshop, seat))
@@ -381,15 +400,20 @@ impl Visitor {
 
     /// The command that waits for news of an agent, to be run in the background.
     pub fn wait_command(&self, agent: &str) -> Option<String> {
-        let plain = |path: &Path| path.to_string_lossy().replace('\\', "/");
-        let marrow = std::env::current_exe().ok()?;
-        let mut line = format!(
-            "\"{}\" wait --agent {agent} --project \"{}\"",
-            plain(&marrow),
-            plain(&self.folder)
-        );
+        if agent.is_empty()
+            || !agent
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        {
+            return None;
+        }
+        let quote = |path: &Path| crate::platform::shell_quote(&path.to_string_lossy());
+        let marrow = quote(&std::env::current_exe().ok()?)?;
+        let folder = quote(&self.folder)?;
+        let mut line = format!("{marrow} wait --agent {agent} --project {folder}");
         if self.data_dir != crate::platform::data_dir() {
-            line.push_str(&format!(" --data-dir \"{}\"", plain(&self.data_dir)));
+            let data = quote(&self.data_dir)?;
+            line.push_str(&format!(" --data-dir {data}"));
         }
         Some(line)
     }
@@ -435,6 +459,33 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn idle_one_shot_visitors_release_their_seats() {
+        let dir = tempfile::tempdir().unwrap();
+        let shop = Workshop::open(dir.path(), &dir.path().join("shop"));
+        let found = Arc::clone(&shop);
+        let hall = Hall {
+            secret: String::new(),
+            find: Arc::new(move |_| Ok(Arc::clone(&found))),
+            guests: Mutex::default(),
+            inside: AtomicUsize::new(0),
+        };
+        let visit = Visit {
+            secret: String::new(),
+            visitor: "visitor".to_owned(),
+            folder: dir.path().to_owned(),
+            program: "test".to_owned(),
+            name: "Test".to_owned(),
+            session: None,
+            call: None,
+        };
+        let (_, seat) = hall.seat(&visit, false).unwrap();
+        hall.prune_guests(Instant::now() + Duration::from_secs(31 * 60));
+
+        assert!(!lock(&hall.guests).contains_key(&visit.visitor));
+        assert!(shop.seat(&seat.id).is_err());
+    }
 
     #[test]
     fn programs_reach_the_project_they_are_in() {

@@ -112,10 +112,11 @@ pub fn is_git(segment: &str) -> bool {
 
 /// Whether a path segment is a Windows reserved device name (CON, NUL, COM1, LPT1, etc.).
 fn is_reserved_name(segment: &str) -> bool {
-    let base = segment
+    let without_ads = segment.split(':').next().unwrap_or(segment);
+    let base = without_ads
         .split('.')
         .next()
-        .unwrap_or(segment)
+        .unwrap_or(without_ads)
         .trim_end_matches(' ');
     matches!(
         base.to_ascii_uppercase().as_str(),
@@ -146,11 +147,7 @@ fn is_reserved_name(segment: &str) -> bool {
 
 /// A relative path in one spelling, or an error if it could lead out of the project.
 pub fn clean_path(raw: &str) -> Result<String> {
-    if raw.contains(['\0', '\\']) || raw.starts_with('/') || raw.len() > 4000 {
-        return Err(refuse(format!("This path is not allowed: {raw:?}")));
-    }
-    let bytes = raw.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+    if raw.contains(['\0', '\\', ':']) || raw.starts_with('/') || raw.len() > 4000 {
         return Err(refuse(format!("This path is not allowed: {raw:?}")));
     }
     let mut parts = Vec::new();
@@ -189,7 +186,9 @@ pub fn place(root: &Path, path: &str) -> Result<PathBuf> {
     let mut place = root.to_owned();
     for part in clean.split('/') {
         place.push(part);
-        if fs::symlink_metadata(&place).is_ok_and(|found| found.file_type().is_symlink()) {
+        if fs::symlink_metadata(&place)
+            .is_ok_and(|found| crate::platform::is_reparse_or_symlink(&found))
+        {
             return Err(refuse(format!("{clean} leads through a link")));
         }
     }
@@ -197,8 +196,21 @@ pub fn place(root: &Path, path: &str) -> Result<PathBuf> {
 }
 
 pub fn is_secret(path: &str) -> bool {
-    let lower = path.to_lowercase();
-    let name = lower.rsplit('/').next().unwrap_or(&lower);
+    let normalized: String = path
+        .replace('\\', "/")
+        .chars()
+        .filter(|letter| {
+            !matches!(letter, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+        })
+        .collect();
+    let lower = normalized.to_lowercase();
+    let raw_name = lower.rsplit('/').next().unwrap_or(&lower);
+    // Strip NTFS ADS suffix (`:stream`) and trailing dots/spaces that Windows ignores on open.
+    let name = raw_name
+        .split(':')
+        .next()
+        .unwrap_or(raw_name)
+        .trim_end_matches(['.', ' ']);
     let is_env = name == ".env" || name == ".envrc" || name.starts_with(".env.");
     let is_example = [".example", ".sample", ".template", ".schema", ".dist"]
         .iter()
@@ -716,12 +728,27 @@ mod tests {
 
     #[test]
     fn reserved_windows_names_and_nested_secrets_are_blocked() {
-        for bad in ["CON", "con.txt", "NUL", "sub/COM1.log", "a/LPT9/b", "PRN "] {
+        for bad in [
+            "CON",
+            "con.txt",
+            "CON::$DATA",
+            "NUL",
+            "sub/COM1.log",
+            "a/LPT9/b",
+            "PRN ",
+            ".env::$DATA",
+            "foo:stream",
+        ] {
             assert!(clean_path(bad).is_err(), "{bad}");
         }
         assert!(clean_path("console.txt").is_ok());
         assert!(is_secret("infra/.aws/credentials"));
         assert!(is_secret("deploy/.ssh/id_custom"));
+        assert!(is_secret(".env::$DATA"));
+        assert!(is_secret(".env "));
+        assert!(is_secret(".npmrc."));
+        assert!(is_secret("server.pem."));
+        assert!(is_secret("id_rsa::$DATA"));
     }
 
     #[test]

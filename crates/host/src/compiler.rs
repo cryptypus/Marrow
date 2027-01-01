@@ -1,10 +1,12 @@
 //! Automatic project language & toolchain detection, single-approval per-user installation with
 //! checksum verification, progress/cancellation/recovery, and hello-world smoke-test verification.
 
+mod archive;
+pub use archive::{extract_tar_gz_safe, extract_zip_safe, verify_sha256};
+
 use std::{
     collections::HashMap,
     fs,
-    io::{Cursor, Read},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -12,15 +14,13 @@ use std::{
     },
 };
 
-use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
-use tar::Archive;
 
 use crate::{
     Error, ErrorCode, Result,
     debuggers::{self, Kind},
-    files, platform, process,
-    share::{clean_path, digest_hex},
+    platform, process,
+    share::digest_hex,
 };
 
 /// Told to the others in a live project, because different versions build differently.
@@ -373,10 +373,27 @@ fn run_install_item(
             format,
             strip_components,
         } => {
+            if !url.starts_with("https://") {
+                return Err(Error::new(
+                    ErrorCode::NoPermissions,
+                    "Toolchain downloads must use HTTPS",
+                ));
+            }
+            let base_dir = toolchains_dir();
             let install_dir = PathBuf::from(&item.install_dir);
+            if install_dir
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir))
+                || !install_dir.starts_with(&base_dir)
+            {
+                return Err(Error::new(
+                    ErrorCode::NoPermissions,
+                    "Toolchain install directory must stay inside ~/.marrow/toolchains",
+                ));
+            }
             let staging = install_dir
                 .parent()
-                .unwrap_or(&toolchains_dir())
+                .unwrap_or(&base_dir)
                 .join(format!(".staging-{}", item.id));
             let _ = fs::remove_dir_all(&staging);
             fs::create_dir_all(&staging)?;
@@ -394,18 +411,23 @@ fn run_install_item(
 
             let bytes = fs::read(&archive_path)?;
             let expected_sha = sha256.clone().or_else(|| fetch_official_sha256(url));
-            if let Some(expected) = expected_sha.as_deref() {
-                progress(InstallProgress::Step {
-                    item_id: item.id.clone(),
-                    tool: item.tool.clone(),
-                    stage: "verifying".to_owned(),
-                    percent: 60,
-                    detail: "Verifying SHA-256 checksum".to_owned(),
-                });
-                verify_sha256(&bytes, expected).inspect_err(|_| {
-                    let _ = fs::remove_dir_all(&staging);
-                })?;
-            }
+            let Some(expected) = expected_sha.as_deref() else {
+                let _ = fs::remove_dir_all(&staging);
+                return Err(Error::new(
+                    ErrorCode::NoPermissions,
+                    "Could not verify SHA-256 checksum for downloaded archive",
+                ));
+            };
+            progress(InstallProgress::Step {
+                item_id: item.id.clone(),
+                tool: item.tool.clone(),
+                stage: "verifying".to_owned(),
+                percent: 60,
+                detail: "Verifying SHA-256 checksum".to_owned(),
+            });
+            verify_sha256(&bytes, expected).inspect_err(|_| {
+                let _ = fs::remove_dir_all(&staging);
+            })?;
 
             progress(InstallProgress::Step {
                 item_id: item.id.clone(),
@@ -439,78 +461,6 @@ fn run_install_item(
             Ok(())
         }
     }
-}
-
-/// Verifies downloaded bytes against an expected hex SHA-256 digest.
-pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<()> {
-    let actual = digest_hex(bytes);
-    if !actual.eq_ignore_ascii_case(expected_hex.trim()) {
-        return Err(Error::new(
-            ErrorCode::NoPermissions,
-            format!("Checksum mismatch (expected {expected_hex}, got {actual})"),
-        ));
-    }
-    Ok(())
-}
-
-/// Safely extracts a `.tar.gz` archive, blocking any path traversal (`..` or absolute paths).
-pub fn extract_tar_gz_safe(bytes: &[u8], dest: &Path, strip: usize) -> Result<()> {
-    let decoder = GzDecoder::new(Cursor::new(bytes));
-    let mut archive = Archive::new(decoder);
-    for entry_res in archive.entries()? {
-        let mut entry = entry_res?;
-        if !entry.header().entry_type().is_file() {
-            continue;
-        }
-        let raw = entry.path()?.to_string_lossy().replace('\\', "/");
-        let stripped = strip_path_components(&raw, strip);
-        if stripped.is_empty() {
-            continue;
-        }
-        let rel = clean_path(&stripped)?;
-        let out_path = dest.join(&rel);
-        if let Some(parent) = out_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut data = Vec::new();
-        entry.read_to_end(&mut data)?;
-        files::write(&out_path, &data, true, true)?;
-        if entry.header().mode().is_ok_and(|mode| mode & 0o111 != 0) {
-            platform::set_executable(&out_path, true)?;
-        }
-    }
-    Ok(())
-}
-
-/// Safely extracts a `.zip` archive, blocking zip-slip traversal.
-pub fn extract_zip_safe(bytes: &[u8], dest: &Path, strip: usize) -> Result<()> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
-        .map_err(|err| Error::unknown(format!("Invalid zip archive: {err}")))?;
-    for i in 0..archive.len() {
-        let mut entry = archive
-            .by_index(i)
-            .map_err(|err| Error::unknown(format!("Zip read failed: {err}")))?;
-        if entry.is_dir() {
-            continue;
-        }
-        let raw = entry.name().replace('\\', "/");
-        let stripped = strip_path_components(&raw, strip);
-        if stripped.is_empty() {
-            continue;
-        }
-        let rel = clean_path(&stripped)?;
-        let out_path = dest.join(&rel);
-        if let Some(parent) = out_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-        let mut data = Vec::new();
-        entry.read_to_end(&mut data)?;
-        files::write(&out_path, &data, true, true)?;
-        if entry.unix_mode().is_some_and(|mode| mode & 0o111 != 0) {
-            platform::set_executable(&out_path, true)?;
-        }
-    }
-    Ok(())
 }
 
 /// Fetches the official published SHA-256 digest for known vendor release URLs.
@@ -645,7 +595,7 @@ pub fn run_smoke_test(language: &str) -> (bool, String) {
             if fs::write(&src, "fn main() { println!(\"marrow-ok\"); }\n").is_err() {
                 return (false, "Failed to write smoke.rs".to_owned());
             }
-            let out_bin = cwd.join(if cfg!(windows) { "smoke.exe" } else { "smoke" });
+            let out_bin = cwd.join(platform::exe_name("smoke"));
             let compiled = run_cmd(
                 "rustc",
                 &[&src.to_string_lossy(), "-o", &out_bin.to_string_lossy()],
@@ -666,7 +616,7 @@ pub fn run_smoke_test(language: &str) -> (bool, String) {
         "c" => {
             let src = cwd.join("smoke.c");
             let _ = fs::write(&src, "int main(void) { return 0; }\n");
-            let out_bin = cwd.join(if cfg!(windows) { "smoke.exe" } else { "smoke" });
+            let out_bin = cwd.join(platform::exe_name("smoke"));
             let res = run_cmd(
                 "clang",
                 &[&src.to_string_lossy(), "-o", &out_bin.to_string_lossy()],
@@ -989,7 +939,7 @@ fn all_language_specs() -> &'static [LanguageSpec] {
             formatter_names: &["clang-format"],
             parse_version: |_| (None, None),
             plan_compiler: |_wanted, dir| {
-                let (source_label, strategy) = if cfg!(windows) {
+                let (source_label, strategy) = if platform::IS_WINDOWS {
                     (
                         "Official LLVM (winget user scope)",
                         InstallStrategy::Command {
@@ -1005,7 +955,7 @@ fn all_language_specs() -> &'static [LanguageSpec] {
                             ],
                         },
                     )
-                } else if cfg!(target_os = "macos") {
+                } else if platform::IS_MACOS {
                     (
                         "Apple Xcode Command Line Tools",
                         InstallStrategy::ManualNote {
@@ -1046,9 +996,9 @@ fn all_language_specs() -> &'static [LanguageSpec] {
                 install_dir: dir.join("llvm").to_string_lossy().into_owned(),
                 requires_admin: false,
                 strategy: InstallStrategy::ManualNote {
-                    command: if cfg!(windows) {
+                    command: if platform::IS_WINDOWS {
                         "winget install LLVM.LLVM".to_owned()
-                    } else if cfg!(target_os = "macos") {
+                    } else if platform::IS_MACOS {
                         "brew install llvm".to_owned()
                     } else {
                         "sudo apt install clangd".to_owned()
@@ -1067,9 +1017,9 @@ fn all_language_specs() -> &'static [LanguageSpec] {
                 install_dir: dir.join("llvm").to_string_lossy().into_owned(),
                 requires_admin: false,
                 strategy: InstallStrategy::ManualNote {
-                    command: if cfg!(windows) {
+                    command: if platform::IS_WINDOWS {
                         "winget install LLVM.LLVM".to_owned()
-                    } else if cfg!(target_os = "macos") {
+                    } else if platform::IS_MACOS {
                         "brew install clang-format".to_owned()
                     } else {
                         "sudo apt install clang-format".to_owned()
@@ -1146,7 +1096,7 @@ fn all_language_specs() -> &'static [LanguageSpec] {
                     .and_then(sanitize_version)
                     .unwrap_or_else(|| "9.0".to_owned());
                 let install_dir = dir.join("dotnet").to_string_lossy().into_owned();
-                let strategy = if cfg!(windows) {
+                let strategy = if platform::IS_WINDOWS {
                     let ps_dir = install_dir.replace('\'', "''");
                     InstallStrategy::Command {
                         program: "powershell".to_owned(),
@@ -1238,19 +1188,7 @@ fn plan_node_compiler(wanted: Option<&str>, dir: &Path) -> InstallItem {
     } else {
         format!("{ver}.0.0")
     };
-    let (os_arch, format) = if cfg!(windows) {
-        ("win-x64", "zip")
-    } else if cfg!(target_os = "macos") {
-        if cfg!(target_arch = "aarch64") {
-            ("darwin-arm64", "tar.gz")
-        } else {
-            ("darwin-x64", "tar.gz")
-        }
-    } else if cfg!(target_arch = "aarch64") {
-        ("linux-arm64", "tar.gz")
-    } else {
-        ("linux-x64", "tar.gz")
-    };
+    let (os_arch, format) = platform::node_archive_target();
     let url = format!("https://nodejs.org/dist/v{full}/node-v{full}-{os_arch}.{format}");
     InstallItem {
         id: "node-compiler".to_owned(),
@@ -1279,19 +1217,7 @@ fn plan_go_compiler(wanted: Option<&str>, dir: &Path) -> InstallItem {
     } else {
         format!("{ver}.0")
     };
-    let (os_arch, format) = if cfg!(windows) {
-        ("windows-amd64", "zip")
-    } else if cfg!(target_os = "macos") {
-        if cfg!(target_arch = "aarch64") {
-            ("darwin-arm64", "tar.gz")
-        } else {
-            ("darwin-amd64", "tar.gz")
-        }
-    } else if cfg!(target_arch = "aarch64") {
-        ("linux-arm64", "tar.gz")
-    } else {
-        ("linux-amd64", "tar.gz")
-    };
+    let (os_arch, format) = platform::go_archive_target();
     let url = format!("https://go.dev/dl/go{full}.{os_arch}.{format}");
     InstallItem {
         id: "go-compiler".to_owned(),
@@ -1318,29 +1244,7 @@ fn plan_java_compiler(wanted: Option<&str>, dir: &Path) -> InstallItem {
         .and_then(|v| v.split('.').next())
         .filter(|s| s.chars().all(|c| c.is_ascii_digit()) && !s.is_empty())
         .unwrap_or("21");
-    let (os, arch, format) = if cfg!(windows) {
-        ("windows", "x64", "zip")
-    } else if cfg!(target_os = "macos") {
-        (
-            "mac",
-            if cfg!(target_arch = "aarch64") {
-                "aarch64"
-            } else {
-                "x64"
-            },
-            "tar.gz",
-        )
-    } else {
-        (
-            "linux",
-            if cfg!(target_arch = "aarch64") {
-                "aarch64"
-            } else {
-                "x64"
-            },
-            "tar.gz",
-        )
-    };
+    let (os, arch, format) = platform::java_archive_target();
     let url = format!(
         "https://api.adoptium.net/v3/binary/latest/{feature}/ga/{os}/{arch}/jdk/hotspot/normal/eclipse"
     );
@@ -1498,6 +1402,21 @@ pub fn sanitize_version(raw: &str) -> Option<String> {
     Some(trimmed.to_owned())
 }
 
+fn sanitize_rust_channel(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 32
+        || trimmed.starts_with('-')
+        || trimmed.contains("..")
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
 fn parse_node_version(root: &Path) -> (Option<String>, Option<String>) {
     for file in [".nvmrc", ".node-version"] {
         if let Ok(text) = fs::read_to_string(root.join(file))
@@ -1512,11 +1431,9 @@ fn parse_node_version(root: &Path) -> (Option<String>, Option<String>) {
             .get("engines")
             .and_then(|e| e.get("node"))
             .and_then(|v| v.as_str())
+        && let Some(ver) = extract_semver(node).or_else(|| sanitize_version(node))
     {
-        return (
-            extract_semver(node).or_else(|| Some(node.to_owned())),
-            Some("package.json".to_owned()),
-        );
+        return (Some(ver), Some("package.json".to_owned()));
     }
     (None, None)
 }
@@ -1546,8 +1463,8 @@ fn parse_rust_version(root: &Path) -> (Option<String>, Option<String>) {
             if let Some(rest) = trimmed.strip_prefix("channel")
                 && let Some((_, val)) = rest.split_once('=')
             {
-                let v = val.trim().trim_matches('"').trim_matches('\'').to_owned();
-                if !v.is_empty() {
+                let raw = val.trim().trim_matches('"').trim_matches('\'');
+                if let Some(v) = sanitize_rust_channel(raw) {
                     return (Some(v), Some("rust-toolchain.toml".to_owned()));
                 }
             }
@@ -1596,10 +1513,8 @@ fn parse_java_version(root: &Path) -> (Option<String>, Option<String>) {
             if let Some(start) = text.find(&open)
                 && let Some(end) = text[start + open.len()..].find(&close)
             {
-                let v = text[start + open.len()..start + open.len() + end]
-                    .trim()
-                    .to_owned();
-                if !v.is_empty() {
+                let raw = text[start + open.len()..start + open.len() + end].trim();
+                if let Some(v) = sanitize_version(raw) {
                     return (Some(v), Some("pom.xml".to_owned()));
                 }
             }
@@ -1715,7 +1630,7 @@ mod tests {
             hdr.set_size(data.len() as u64);
             hdr.set_mode(0o644);
             hdr.set_cksum();
-            tb.append_data(&mut hdr, "pkg-1.0/bin/tool.txt", Cursor::new(data))
+            tb.append_data(&mut hdr, "pkg-1.0/bin/tool.txt", std::io::Cursor::new(data))
                 .unwrap();
             tb.into_inner().unwrap().finish().unwrap();
         }

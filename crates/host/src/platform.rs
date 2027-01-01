@@ -20,6 +20,62 @@ pub const NAME: &str = if cfg!(windows) {
     "linux"
 };
 
+pub const IS_WINDOWS: bool = cfg!(windows);
+pub const IS_MACOS: bool = cfg!(target_os = "macos");
+pub const IS_ARM64: bool = cfg!(target_arch = "aarch64");
+pub const IS_CASE_INSENSITIVE_FS: bool = cfg!(any(windows, target_os = "macos"));
+
+pub fn exe_name(base: &str) -> String {
+    if IS_WINDOWS {
+        format!("{base}.exe")
+    } else {
+        base.to_owned()
+    }
+}
+
+pub fn node_archive_target() -> (&'static str, &'static str) {
+    if IS_WINDOWS {
+        ("win-x64", "zip")
+    } else if IS_MACOS {
+        if IS_ARM64 {
+            ("darwin-arm64", "tar.gz")
+        } else {
+            ("darwin-x64", "tar.gz")
+        }
+    } else if IS_ARM64 {
+        ("linux-arm64", "tar.gz")
+    } else {
+        ("linux-x64", "tar.gz")
+    }
+}
+
+pub fn go_archive_target() -> (&'static str, &'static str) {
+    if IS_WINDOWS {
+        ("windows-amd64", "zip")
+    } else if IS_MACOS {
+        if IS_ARM64 {
+            ("darwin-arm64", "tar.gz")
+        } else {
+            ("darwin-amd64", "tar.gz")
+        }
+    } else if IS_ARM64 {
+        ("linux-arm64", "tar.gz")
+    } else {
+        ("linux-amd64", "tar.gz")
+    }
+}
+
+pub fn java_archive_target() -> (&'static str, &'static str, &'static str) {
+    let arch = if IS_ARM64 { "aarch64" } else { "x64" };
+    if IS_WINDOWS {
+        ("windows", "x64", "zip")
+    } else if IS_MACOS {
+        ("mac", arch, "tar.gz")
+    } else {
+        ("linux", arch, "tar.gz")
+    }
+}
+
 /// The build number of Windows, or nothing on other systems.
 pub fn windows_build() -> Option<u32> {
     #[cfg(windows)]
@@ -82,38 +138,58 @@ pub fn shell_command(line: &str) -> crate::Result<Command> {
     }
 }
 
-/// Makes a folder appear in another place too. Deleting it there leaves the real one alone.
-pub fn link_folder(from: &Path, to: &Path) -> crate::Result<()> {
-    #[cfg(windows)]
-    {
-        // Pass paths via environment variables so shell metacharacters (&, |, ', ", %) cannot inject commands.
-        let mut command = crate::process::command("powershell")?;
-        command
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-Command",
-                "New-Item -ItemType Junction -Path $env:MARROW_LINK_TO -Target $env:MARROW_LINK_FROM | Out-Null",
-            ])
-            .env("MARROW_LINK_FROM", from)
-            .env("MARROW_LINK_TO", to);
-        let output = command.output()?;
-        if !output.status.success() {
-            return Err(crate::Error::unknown("The folder could not be linked"));
-        }
-    }
-    #[cfg(not(windows))]
-    std::os::unix::fs::symlink(from, to)?;
-    Ok(())
+/// Terminal on macOS starts login shells, and people's settings rely on it.
+#[cfg(not(windows))]
+pub fn default_shell_args() -> &'static [&'static str] {
+    if IS_MACOS { &["-l"] } else { &[] }
 }
 
-/// Writes a file readable only by the current user (0600 on Unix; Windows data_dir is user-scoped).
+/// Removes a legacy directory link without following it.
+pub fn unlink_folder(path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    return std::fs::remove_dir(path);
+    #[cfg(not(windows))]
+    std::fs::remove_file(path)
+}
+
+/// Quotes a single argument safely for the platform's plain shell (`cmd` on Windows, `sh` on Unix).
+/// Returns `None` if the value contains characters that cannot be represented safely.
+pub fn shell_quote(value: &str) -> Option<String> {
+    if value.chars().any(|c| c.is_control()) {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        // Reject cmd.exe metacharacters that can break out of double quotes or expand variables.
+        if value.contains(['"', '%', '!', '^']) {
+            return None;
+        }
+        Some(format!("\"{}\"", value.replace('\\', "/")))
+    }
+    #[cfg(not(windows))]
+    {
+        // Single quotes in POSIX sh inhibit all expansion; embed literal `'` as `'\''`.
+        let escaped = value.replace('\'', "'\\''");
+        Some(format!("'{escaped}'"))
+    }
+}
+
+/// Writes a file readable only by the current user (0600 on Unix; Windows data_dir is user-scoped),
+/// using a temporary sibling file and atomic rename so readers never observe a partial write.
 pub fn write_private(path: &Path, bytes: &[u8]) -> crate::Result<()> {
-    use std::{fs, io::Write};
+    use std::{
+        fs,
+        io::Write,
+        sync::atomic::{AtomicU64, Ordering},
+    };
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::remove_file(path).ok();
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    name.push(format!(".{}-{seq}.tmp", std::process::id()));
+    let temp = path.with_file_name(name);
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -121,8 +197,32 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> crate::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    options.open(path)?.write_all(bytes)?;
+    let mut file = options.open(&temp)?;
+    let write_res = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    let write_res = write_res.and_then(|()| fs::rename(&temp, path));
+    if let Err(err) = write_res {
+        fs::remove_file(&temp).ok();
+        return Err(err.into());
+    }
     Ok(())
+}
+
+/// Whether `meta` refers to a symbolic link or (on Windows) an NTFS reparse point / junction.
+pub fn is_reparse_or_symlink(meta: &std::fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+        (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 /// Whether a file has any execute bit set on Unix (always `false` on Windows).

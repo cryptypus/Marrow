@@ -5,6 +5,8 @@
 //!
 //! Locks are always taken in this order: `project`, then `room`.
 
+mod shared_terminal;
+
 use std::{
     collections::{BTreeSet, HashMap, HashSet},
     fs,
@@ -1145,6 +1147,14 @@ impl Session {
                 if room.asked.get(&key).is_none_or(|(peer, _)| *peer != from) {
                     continue;
                 }
+                if piece.total > crate::share::LARGEST
+                    || piece.from > piece.total
+                    || (piece.bytes.len() as u64) > piece.total - piece.from
+                {
+                    room.parts.remove(&key);
+                    room.asked.remove(&key);
+                    continue;
+                }
                 if piece.from == 0 && piece.bytes.len() as u64 == piece.total {
                     room.asked.remove(&key);
                     piece.bytes.into_vec()
@@ -1520,7 +1530,7 @@ impl Session {
             move |frame| {
                 hears
                     .upgrade()
-                    .is_some_and(|session| session.heard(from, number, frame))
+                    .is_some_and(|session| session.heard(from, number, false, frame))
             },
             move || {
                 if let Some(session) = ends.upgrade() {
@@ -1556,22 +1566,25 @@ impl Session {
         };
         // Held until it is known, so that the first thing said over it is answered over it.
         let mut room = lock(&self.room);
+        let Some(peer) = room.peers.get_mut(&id).filter(|peer| peer.number == number) else {
+            return false;
+        };
         let link = Link::start(
             stream,
             live.conditions(),
             move |frame| {
                 hears
                     .upgrade()
-                    .is_some_and(|session| session.heard(id, number, frame))
+                    .is_some_and(|session| session.heard(id, number, true, frame))
             },
             || {},
         );
-        if let Ok(link) = link
-            && let Some(peer) = room.peers.get_mut(&id)
-        {
-            peer.second = Some(link);
-        }
+        let Ok(link) = link else { return false };
+        let old = peer.second.replace(link);
         drop(room);
+        if let Some(old) = old {
+            old.close();
+        }
         self.nudge();
         true
     }
@@ -1665,7 +1678,7 @@ impl Session {
 
     // What others say.
 
-    fn heard(self: &Arc<Self>, from: u32, number: u64, frame: Frame) -> bool {
+    fn heard(self: &Arc<Self>, from: u32, number: u64, second: bool, frame: Frame) -> bool {
         let (is_host, role, name, link, slow) = {
             let room = lock(&self.room);
             let Some(peer) = room.peers.get(&from).filter(|peer| peer.number == number) else {
@@ -1690,6 +1703,9 @@ impl Session {
             Frame::Digests(theirs) => self.compare(from, &theirs, &slow),
             Frame::Group { files, group } => self.compare_group(&files, group, &slow),
             Frame::Ask(files) => {
+                if files.len() > 2048 {
+                    return true;
+                }
                 for some in files.chunks(200) {
                     let mut project = self.project.later();
                     let whole: Vec<_> = some
@@ -1712,10 +1728,9 @@ impl Session {
             }
             Frame::Fetch(items) => {
                 if items.len() <= 4096 {
-                    // Urgent ones come over the first connection, and must not hold it up.
+                    // The requester already chose the connection for these files.
                     let session = Arc::clone(self);
-                    let is_first = items.len() <= 64;
-                    let link = if is_first { slow } else { link };
+                    let link = if second { slow } else { link };
                     thread::spawn(move || session.serve(items, &link));
                 }
             }
@@ -1878,6 +1893,9 @@ impl Session {
                 to,
                 what,
             } => {
+                if what.len() > 4 * 1024 * 1024 {
+                    return true;
+                }
                 let who = if is_host { from } else { who };
                 let me = {
                     let mut room = lock(&self.room);
@@ -1897,7 +1915,7 @@ impl Session {
                             None => send_all(&room, &frame, Some(from), true),
                         }
                     }
-                    if to.is_none_or(|to| to == me) {
+                    if to.is_none_or(|to| to == me) && room.agents.len() < 1024 {
                         room.agents.push((who, what.into_vec()));
                     }
                     me
@@ -2791,18 +2809,40 @@ impl Session {
             presence.cursors.clear();
             presence.top = None;
         }
-        {
+        let previous = {
             let mut room = lock(&self.room);
             if !room.people.iter().any(|person| person.id == who) {
                 return;
             }
-            room.presence.insert(who, presence.clone());
+            let previous = room.presence.insert(who, presence.clone());
             if from.is_none() || room.is_host {
                 let frame = Frame::Presence(who, Box::new(presence.clone()));
                 for (id, peer) in &room.peers {
                     if Some(*id) != from {
                         peer.first.send_latest(0, who, frame.clone());
                     }
+                }
+            }
+            previous
+        };
+        if from.is_none()
+            && let Some(previous) = previous
+        {
+            let still_open: Vec<_> = std::iter::once(&presence.place)
+                .chain(&presence.open)
+                .collect();
+            let resting: HashSet<FileId> = std::iter::once(&previous.place)
+                .chain(&previous.open)
+                .filter(|place| !still_open.contains(place))
+                .filter_map(|place| match place {
+                    Place::File { file } => file.parse().ok(),
+                    _ => None,
+                })
+                .collect();
+            if !resting.is_empty() {
+                let mut project = self.project.now();
+                for file in resting {
+                    project.state.rest(file);
                 }
             }
         }
@@ -2847,237 +2887,9 @@ impl Session {
             _ => send_all(&room, &frame, None, true),
         }
     }
+}
 
-    // Terminals. What they mean is in `terminals`; here they are only passed on.
-
-    fn heard_terminal(&self, from: u32, to: Option<u32>, what: Term, is_host: bool) {
-        let mut room = lock(&self.room);
-        let me = room.me.id;
-        if is_host {
-            let frame = Frame::Terminal {
-                from,
-                to,
-                what: what.clone(),
-            };
-            match to {
-                Some(to) if to != me => {
-                    if let Some(peer) = room.peers.get(&to) {
-                        peer.first.send(&frame);
-                    }
-                    return;
-                }
-                Some(_) => {}
-                None => send_all(&room, &frame, Some(from), true),
-            }
-        }
-        if to.is_some_and(|to| to != me) {
-            return;
-        }
-        let people = room.people.clone();
-        let then = room.terminals.heard(from, what, &people, &self.id);
-        for (to, what) in then.send {
-            self.send_terminal(&room, to, what);
-        }
-        drop(room);
-        for signal in then.signals {
-            self.tell(signal);
-        }
-    }
-
-    fn sync_terminals(&self, room: &mut Room) {
-        let people = room.people.clone();
-        room.terminals.set_me(room.me.id);
-        for (to, what) in room.terminals.sync(&people) {
-            self.send_terminal(room, to, what);
-        }
-        self.tell(Signal::Terminals {
-            id: self.id.clone(),
-        });
-    }
-
-    pub fn terminals(&self) -> Vec<TerminalView> {
-        lock(&self.room).terminals.list()
-    }
-
-    /// Shares a terminal of mine. `number` is what it is called on this computer, and
-    /// `now_on_it` draws its screen as it is now. Gives back what everyone calls it.
-    pub fn share_terminal(
-        self: &Arc<Self>,
-        number: u32,
-        (title, shell): (&str, &str),
-        size: (u16, u16),
-        sharing: Sharing,
-        now_on_it: &[u8],
-        program: Arc<dyn Shell>,
-    ) -> String {
-        let mut room = lock(&self.room);
-        let id = format!("{}.{number}", room.me.id);
-        let me = room.me.id;
-        room.terminals.set_me(me);
-        room.terminals
-            .share(&id, title, shell, size, sharing, now_on_it, program);
-        self.sync_terminals(&mut room);
-        id
-    }
-
-    pub fn set_sharing(&self, terminal: &str, sharing: Sharing) -> Result<()> {
-        let mut room = lock(&self.room);
-        room.terminals.set_sharing(terminal, sharing)?;
-        self.sync_terminals(&mut room);
-        Ok(())
-    }
-
-    pub fn stop_sharing(&self, terminal: &str) {
-        let mut room = lock(&self.room);
-        for (to, what) in room.terminals.stop(terminal) {
-            self.send_terminal(&room, to, what);
-        }
-        self.sync_terminals(&mut room);
-    }
-
-    /// Takes output of my shared terminal. It is sent a moment later, together with what follows.
-    pub fn printed(self: &Arc<Self>, terminal: &str, bytes: &[u8]) {
-        let mut room = lock(&self.room);
-        if !room.terminals.printed(terminal, bytes) {
-            return;
-        }
-        if room.flushing.insert(terminal.to_owned()) {
-            // The first piece goes at once, so an echo is not held up.
-            for (to, what) in room.terminals.flush(terminal) {
-                self.send_terminal(&room, to, what);
-            }
-            let weak = Arc::downgrade(self);
-            let terminal = terminal.to_owned();
-            thread::spawn(move || {
-                loop {
-                    thread::sleep(Duration::from_millis(8));
-                    let Some(session) = weak.upgrade() else {
-                        return;
-                    };
-                    let mut room = lock(&session.room);
-                    let send = room.terminals.flush(&terminal);
-                    if send.is_empty() {
-                        room.flushing.remove(&terminal);
-                        return;
-                    }
-                    for (to, what) in send {
-                        session.send_terminal(&room, to, what);
-                    }
-                }
-            });
-        }
-    }
-
-    pub fn terminal_resized(&self, terminal: &str, cols: u16, rows: u16) {
-        let mut room = lock(&self.room);
-        for (to, what) in room.terminals.resized(terminal, cols, rows) {
-            self.send_terminal(&room, to, what);
-        }
-    }
-
-    pub fn terminal_renamed(&self, terminal: &str, title: &str) {
-        let mut room = lock(&self.room);
-        if room.terminals.renamed(terminal, title) {
-            self.sync_terminals(&mut room);
-        }
-    }
-
-    pub fn terminal_exited(&self, terminal: &str) {
-        let mut room = lock(&self.room);
-        if room.terminals.exited(terminal) {
-            self.sync_terminals(&mut room);
-        }
-    }
-
-    pub fn typed_in_mine(&self, terminal: &str) {
-        let mut room = lock(&self.room);
-        if room.terminals.typed_by_me(terminal) {
-            self.sync_terminals(&mut room);
-        }
-    }
-
-    /// Says something to the owner of a terminal that I watch.
-    fn to_owner(&self, terminal: &str, what: Term) -> Result<()> {
-        let room = lock(&self.room);
-        let owner = room
-            .terminals
-            .owner(terminal)
-            .ok_or_else(|| Error::unknown("This terminal is not shared any more"))?;
-        self.send_terminal(&room, Some(owner), what);
-        Ok(())
-    }
-
-    pub fn watch_terminal(&self, terminal: &str, on: bool) -> Result<()> {
-        let id = terminal.to_owned();
-        self.to_owner(terminal, Term::Watch { id, on })
-    }
-
-    pub fn terminal_drawn(&self, terminal: &str, bytes: u32) {
-        let id = terminal.to_owned();
-        self.to_owner(terminal, Term::Got { id, bytes }).ok();
-    }
-
-    pub fn type_in(&self, terminal: &str, bytes: Vec<u8>) -> Result<()> {
-        if !lock(&self.room).terminals.may_type(terminal, false) {
-            return Err(super::terminals::not_allowed());
-        }
-        let id = terminal.to_owned();
-        let bytes = ByteBuf::from(bytes);
-        let agent = None;
-        self.to_owner(terminal, Term::Input { id, bytes, agent })
-    }
-
-    /// The same for an agent of mine, for whom the owner of the terminal has to allow agents.
-    pub fn type_as_agent(&self, terminal: &str, bytes: Vec<u8>, name: &str) -> Result<()> {
-        let id = terminal.to_owned();
-        let agent = Some(name.to_owned());
-        {
-            let mut room = lock(&self.room);
-            if let Some(result) = room.terminals.typed_by_agent(terminal, &bytes) {
-                let who = room.me.id;
-                drop(room);
-                result?;
-                self.tell(Signal::Ran {
-                    id: self.id.clone(),
-                    terminal: id,
-                    who,
-                    agent,
-                });
-                return Ok(());
-            }
-            if !room.terminals.may_type(terminal, true) {
-                return Err(super::terminals::not_allowed());
-            }
-        }
-        let bytes = ByteBuf::from(bytes);
-        self.to_owner(terminal, Term::Input { id, bytes, agent })
-    }
-
-    pub fn ask_to_type(&self, terminal: &str) -> Result<()> {
-        let id = terminal.to_owned();
-        self.to_owner(terminal, Term::Request { id })
-    }
-
-    fn send_terminal(&self, room: &Room, to: Option<u32>, what: Term) {
-        let frame = Frame::Terminal {
-            from: room.me.id,
-            to,
-            what,
-        };
-        let peer = match to {
-            Some(to) if room.is_host => room.peers.get(&to),
-            // The host passes it on.
-            Some(_) => room.peers.values().next(),
-            None => {
-                send_all(room, &frame, None, true);
-                return;
-            }
-        };
-        if let Some(peer) = peer {
-            peer.first.send(&frame);
-        }
-    }
-
+impl Session {
     // Between agents.
 
     pub fn send_agents(&self, to: Option<u32>, what: Vec<u8>) {

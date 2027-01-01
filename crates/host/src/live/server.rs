@@ -641,6 +641,10 @@ impl Live {
         who: &PeerIdentity,
         offer: &BackupOffer,
     ) -> Result<()> {
+        const MAX_BACKUP_BYTES: u64 = 512 * 1024 * 1024;
+        if offer.size > MAX_BACKUP_BYTES {
+            return Err(Error::unknown("This backup exceeds the 512 MB size limit"));
+        }
         // Names come from another computer, so only plain ones are used.
         let plain = |name: &str| -> String {
             let name: String = name
@@ -659,7 +663,13 @@ impl Live {
             plain(&offer.project),
             plain(&offer.file),
         );
-        if device.is_empty() || project.is_empty() || file.is_empty() {
+        if device.is_empty()
+            || project.is_empty()
+            || file.is_empty()
+            || crate::share::clean_path(&device).is_err()
+            || crate::share::clean_path(&project).is_err()
+            || crate::share::clean_path(&file).is_err()
+        {
             return Err(Error::unknown("This backup has no valid name"));
         }
         let folder = self.backups.join(device).join(project);

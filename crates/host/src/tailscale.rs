@@ -154,9 +154,9 @@ impl CliTailscaleProvider {
             return Some(found.to_string_lossy().into_owned());
         }
         // Standard installation fallbacks when PATH was not refreshed yet.
-        let candidates: &[&str] = if cfg!(windows) {
+        let candidates: &[&str] = if crate::platform::IS_WINDOWS {
             &[r"C:\Program Files\Tailscale\tailscale.exe"]
-        } else if cfg!(target_os = "macos") {
+        } else if crate::platform::IS_MACOS {
             &[
                 "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
                 "/usr/local/bin/tailscale",

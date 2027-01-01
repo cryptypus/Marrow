@@ -132,7 +132,16 @@ impl Keeper {
             let watch = Watch::start(
                 &work.root,
                 true,
-                &["**/node_modules/**".to_owned(), "**/.git/**".to_owned()],
+                &[
+                    "**/node_modules/**".to_owned(),
+                    "**/.git/**".to_owned(),
+                    "**/target/**".to_owned(),
+                    "**/dist/**".to_owned(),
+                    "**/build/**".to_owned(),
+                    "**/.next/**".to_owned(),
+                    "**/.venv/**".to_owned(),
+                    "**/__pycache__/**".to_owned(),
+                ],
                 move |event| drop(watch_tell.send(Note::Watch(event))),
             );
             work.run(&told);
@@ -219,7 +228,7 @@ impl Keeper {
                 let text = self.shared.text(&one.path)?.1;
                 let first = text
                     .lines()
-                    .skip(one.line as usize - 1)
+                    .skip((one.line as usize).saturating_sub(1))
                     .find(|line| !line.trim().is_empty())?;
                 Some(Hit {
                     path: one.path,
@@ -476,8 +485,9 @@ impl Shared {
         let mut gone = Vec::new();
         let mut todo = Vec::new();
         for (path, kind) in changes {
-            let place = self.root.join(path);
-            if *kind == ChangeKind::Deleted || !self.may_show(&rules, path) {
+            let safe_place = crate::share::place(&self.root, path).ok();
+            if *kind == ChangeKind::Deleted || safe_place.is_none() || !self.may_show(&rules, path)
+            {
                 let within = format!("{path}/");
                 let words = read(&self.words);
                 gone.extend(
@@ -486,7 +496,7 @@ impl Shared {
                         .filter(|known| *known == path || known.starts_with(&within))
                         .map(str::to_owned),
                 );
-            } else if place.is_dir() {
+            } else if safe_place.as_ref().is_some_and(|place| place.is_dir()) {
                 // A folder that was moved here. Its files are not named one by one.
                 if *kind == ChangeKind::Added && lock(&rules).0.allows(path, true).is_ok() {
                     let mut rules = Rules::new(&self.root, (self.filter)());

@@ -134,7 +134,8 @@ impl Meaning {
             .files
             .iter()
             .filter_map(|(path, (_, rows))| {
-                rows.iter()
+                let (line, closeness) = rows
+                    .iter()
                     .filter(|row| !wanted.is_empty() && row.numbers.len() == wanted.len())
                     .map(|row| {
                         let sum: i32 = row
@@ -143,13 +144,14 @@ impl Meaning {
                             .zip(&wanted)
                             .map(|(a, b)| i32::from(a.cast_signed()) * i32::from(b.cast_signed()))
                             .sum();
-                        Near {
-                            path: path.clone(),
-                            line: row.line,
-                            closeness: sum as f32 / (127.0 * 127.0),
-                        }
+                        (row.line, sum as f32 / (127.0 * 127.0))
                     })
-                    .max_by(|a, b| a.closeness.total_cmp(&b.closeness))
+                    .max_by(|a, b| a.1.total_cmp(&b.1))?;
+                Some(Near {
+                    path: path.clone(),
+                    line,
+                    closeness,
+                })
             })
             .collect();
         found.sort_by(|a, b| {

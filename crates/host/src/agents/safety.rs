@@ -72,6 +72,7 @@ const SCRIPTS: &[&str] = &[
 /// Words that make a harmless program run another, write elsewhere or change something.
 const DOUBTFUL: &[&str] = &[
     "--output",
+    "--output-file",
     "--exec",
     "--pre",
     "--ext-diff",
@@ -80,6 +81,8 @@ const DOUBTFUL: &[&str] = &[
     "--config",
     "--config-env",
     "--fix",
+    "--unsafe-fixes",
+    "--write",
     "--upload-pack",
     "--rsh",
     "--rulesdir",
@@ -89,20 +92,36 @@ const DOUBTFUL: &[&str] = &[
     "--manifest-path",
     "--target-dir",
     "--out-dir",
+    "--outdir",
+    "--outfile",
+    "--out-file",
     "--prefix",
     "--cwd",
     "--dir",
     "--git-dir",
     "--work-tree",
+    "--follow",
+    "--userconfig",
+    "--store-dir",
+    "--testrunner",
+    "--setupfiles",
+    "--globalsetup",
+    "--reporters",
+    "--file",
+    "--makefile",
 ];
 
 /// What a command is likely to do that cannot be taken back, in a few words.
 pub fn danger(command: &str) -> Option<&'static str> {
-    let lower = command.to_lowercase();
-    let words: Vec<&str> = lower
+    // Strip quotes before splitting so obfuscations like `r""m` or `g''it push` cannot hide words.
+    let unquoted: String = command
+        .to_lowercase()
+        .chars()
+        .filter(|letter| !matches!(letter, '"' | '\''))
+        .collect();
+    let words: Vec<&str> = unquoted
         .split(|letter: char| {
-            letter.is_whitespace()
-                || matches!(letter, ';' | '&' | '|' | '(' | ')' | '"' | '\'' | '`')
+            letter.is_whitespace() || matches!(letter, ';' | '&' | '|' | '(' | ')' | '`')
         })
         .filter(|word| !word.is_empty())
         .collect();
@@ -283,6 +302,10 @@ fn is_harmless_part(words: &[String]) -> bool {
     if name == "cd" && (rest.len() != 1 || rest[0] == "-") {
         return false;
     }
+    // `make` variable overrides like `SHELL=sh` or `CC=evil` can execute arbitrary commands.
+    if name == "make" && rest.iter().any(|word| word.contains('=')) {
+        return false;
+    }
     let first = rest.first().map_or("", String::as_str);
     if PACKAGE_MANAGERS.contains(&name) {
         let script = if first == "run" {
@@ -299,19 +322,35 @@ fn is_harmless_part(words: &[String]) -> bool {
 
 fn is_doubtful(word: &str) -> bool {
     let flag = word.split('=').next().unwrap_or(word).to_lowercase();
+    // Single-dash execution flags (e.g. `go test -exec sh`, `go build -toolexec python`).
+    if matches!(flag.as_str(), "-exec" | "-toolexec") {
+        return true;
+    }
     // Any beginning of a long flag may be enough for a program to understand it.
     (flag.starts_with("--")
         && flag.len() > 3
         && DOUBTFUL.iter().any(|known| known.starts_with(&flag)))
         || DOUBTFUL.contains(&flag.as_str())
-        // `-O`, `-c`, `-C` and `-o` of Git and others, also with their value in the same word.
-        || (word.starts_with("-O") || word.starts_with("-o") || word.starts_with("-C") || word == "-c")
+        // `-O`, `-c`, `-C`, `-o`, `-f`, `-L` and `-w` of Git, Make, Prettier, ripgrep and others.
+        || word.starts_with("-O")
+        || word.starts_with("-o")
+        || word.starts_with("-C")
+        || word.starts_with("-c")
+        || word.starts_with("-f")
+        || word.starts_with("-L")
+        || word == "-w"
 }
 
 /// Whether a word could name something outside of the project or a secret.
 fn leads_outside(word: &str) -> bool {
     word.split(['=', ',']).any(|part| {
-        part.starts_with('/')
+        let attached_path = part.starts_with('-')
+            && !part.starts_with("--")
+            && part
+                .trim_start_matches(|c: char| c == '-' || c.is_ascii_alphabetic())
+                .starts_with(['/', '~']);
+        attached_path
+            || part.starts_with('/')
             || part.starts_with('~')
             || part.contains("..")
             || part.contains('\\')
@@ -406,6 +445,18 @@ mod tests {
             "git --git-dir=foo status",
             "git --work-tree=foo status",
             "./gradlew test",
+            "go test -exec sh",
+            "go build -toolexec python",
+            "eslint -c/tmp/evil.js .",
+            "rg -f/etc/passwd .",
+            "rg -L secret .",
+            "tsc --outDir dist",
+            "tsc --outFile out.js",
+            "prettier --write .",
+            "prettier -w .",
+            "make test SHELL=sh",
+            "make test -f evil.mk",
+            "jest --testRunner=evil",
         ] {
             assert!(!is_harmless(command), "{command}");
         }
@@ -415,15 +466,18 @@ mod tests {
     fn dangers_are_named() {
         for (command, part) in [
             ("git push origin main", "server"),
+            ("g\"\"it push origin main", "server"),
             ("cd x && git.exe push", "server"),
             ("npm publish", "publishes"),
             ("git reset --hard", "Git"),
             ("rm -r x", "deletes"),
+            ("r\"\"m -rf .", "deletes"),
             ("Remove-Item x", "deletes"),
             ("find . -delete", "deletes"),
             ("pnpm add x", "installs"),
             ("sudo ls", "administrator"),
             ("curl http://x", "network"),
+            ("c''url http://x", "network"),
         ] {
             assert!(danger(command).unwrap().contains(part), "{command}");
         }

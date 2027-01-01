@@ -232,6 +232,31 @@ fn shared_files(root: &Path, filter: FilterConfig) -> Vec<String> {
         .collect()
 }
 
+fn count_excluded_secrets(root: &Path, rules: &Rules) -> usize {
+    let mut count = 0usize;
+    let mut waiting = vec![String::new()];
+    while let Some(folder) = waiting.pop() {
+        for entry in fs::read_dir(root.join(&folder))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let Some(path) = share::relative(root, &entry.path()) else {
+                continue;
+            };
+            let is_folder = entry.file_type().is_ok_and(|kind| kind.is_dir());
+            if is_folder {
+                if rules.allows(&path, true).is_ok() {
+                    waiting.push(path);
+                }
+            } else if rules.allows(&path, false).is_err() && share::is_secret(&path) {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
 /// Creates a snapshot of `project_root` under `data_dir`, optionally encrypting it, and prunes
 /// old snapshots according to `options.retention`.
 pub fn create_snapshot(
@@ -248,7 +273,13 @@ pub fn create_snapshot(
         exclude_build_and_deps: true,
         force_include: Vec::new(),
     };
-    let secrets = share::preview(project_root, &filter).secrets.len();
+    let mut rules = Rules::new(project_root, filter);
+    let scanned = share::scan(&mut rules, "");
+    let secrets = if options.exclude_secrets {
+        count_excluded_secrets(project_root, &rules)
+    } else {
+        0
+    };
 
     let created_at = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -268,7 +299,8 @@ pub fn create_snapshot(
     {
         let encoder = GzEncoder::new(&mut gz_buf, Compression::default());
         let mut tar_builder = Builder::new(encoder);
-        for rel in &shared_files(project_root, filter) {
+        for entry in scanned.iter().filter(|entry| !entry.folder) {
+            let rel = &entry.path;
             let abs = place(project_root, rel)?;
             let Ok(bytes) = fs::read(&abs) else {
                 continue;
@@ -397,16 +429,29 @@ pub fn prune_snapshots(dir: &Path, policy: RetentionPolicy) -> Result<usize> {
     Ok(removed)
 }
 
+fn safe_filename(raw: &str) -> Result<String> {
+    let clean = clean_path(raw)?;
+    if clean.contains('/') {
+        return Err(Error::new(
+            ErrorCode::NoPermissions,
+            format!("Invalid snapshot name: {raw:?}"),
+        ));
+    }
+    Ok(clean)
+}
+
 fn load_archive_gz(
     data_dir: &Path,
     project_root: &Path,
     snapshot_id: &str,
     passphrase: Option<&str>,
 ) -> Result<(SnapshotMeta, Vec<u8>)> {
+    let safe_id = safe_filename(snapshot_id)?;
     let dir = project_backup_dir(data_dir, project_root);
-    let meta_bytes = fs::read(dir.join(format!("{snapshot_id}.json")))?;
+    let meta_bytes = fs::read(dir.join(format!("{safe_id}.json")))?;
     let meta: SnapshotMeta = serde_json::from_slice(&meta_bytes).map_err(Error::unknown)?;
-    let raw = fs::read(dir.join(&meta.archive_file))?;
+    let safe_archive = safe_filename(&meta.archive_file)?;
+    let raw = fs::read(dir.join(&safe_archive))?;
     if digest_hex(&raw) != meta.archive_sha256 {
         return Err(Error::new(
             ErrorCode::Unknown,
@@ -421,13 +466,20 @@ fn load_archive_gz(
     Ok((meta, gz))
 }
 
-fn unpack_snapshot_map(gz_bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
+/// Streams tar entries one at a time, enforcing `clean_path` and `MAX_UNPACK_BYTES` so peak memory
+/// stays O(single file) instead of holding up to 512 MB of decompressed files at once.
+fn stream_snapshot_entries(
+    gz_bytes: &[u8],
+    mut on_entry: impl FnMut(String, Vec<u8>) -> Result<()>,
+) -> Result<()> {
     let decoder = GzDecoder::new(Cursor::new(gz_bytes));
     let mut archive = Archive::new(decoder);
-    let mut map = BTreeMap::new();
     let mut total = 0u64;
     for entry_res in archive.entries()? {
         let entry = entry_res?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
         let path_str = entry.path()?.to_string_lossy().replace('\\', "/");
         let rel = clean_path(&path_str)?;
         let remaining = MAX_UNPACK_BYTES.saturating_sub(total);
@@ -439,12 +491,13 @@ fn unpack_snapshot_map(gz_bytes: &[u8]) -> Result<BTreeMap<String, Vec<u8>>> {
                 "Backup archive exceeds the 512 MB decompression limit",
             ));
         }
-        map.insert(rel, data);
+        on_entry(rel, data)?;
     }
-    Ok(map)
+    Ok(())
 }
 
-/// Compares a snapshot against the current files in `project_root`.
+/// Compares a snapshot against the current files in `project_root` without unpacking the full
+/// archive into memory at once.
 pub fn diff_snapshot(
     data_dir: &Path,
     project_root: &Path,
@@ -452,34 +505,52 @@ pub fn diff_snapshot(
     passphrase: Option<&str>,
 ) -> Result<Vec<SnapshotDiffEntry>> {
     let (_meta, gz) = load_archive_gz(data_dir, project_root, snapshot_id, passphrase)?;
-    let snap_files = unpack_snapshot_map(&gz)?;
-    let mut all_paths = BTreeSet::new();
-    for p in snap_files.keys() {
-        all_paths.insert(p.clone());
-    }
-    all_paths.extend(shared_files(project_root, FilterConfig::default()));
-
-    let mut diffs = Vec::new();
-    for rel in all_paths {
-        let snap_bytes = snap_files.get(&rel);
-        let cur_bytes = place(project_root, &rel)
+    let mut by_path: BTreeMap<String, SnapshotDiffEntry> = BTreeMap::new();
+    stream_snapshot_entries(&gz, |rel, snap_bytes| {
+        let snap_len = snap_bytes.len() as u64;
+        let cur_meta = place(project_root, &rel)
             .ok()
-            .and_then(|abs| fs::read(abs).ok());
-        let status = match (snap_bytes, &cur_bytes) {
-            (Some(s), Some(c)) if s == c => "same",
-            (Some(_), Some(_)) => "modified",
-            (Some(_), None) => "onlyInSnapshot",
-            (None, Some(_)) => "onlyInProject",
-            (None, None) => continue,
+            .and_then(|abs| fs::metadata(&abs).ok().map(|m| (abs, m)));
+        let (status, current_size) = match cur_meta {
+            None => ("onlyInSnapshot", None),
+            Some((_, meta)) if meta.len() != snap_len => ("modified", Some(meta.len())),
+            Some((abs, meta)) => match fs::read(&abs) {
+                Ok(cur_bytes) if cur_bytes == snap_bytes => ("same", Some(meta.len())),
+                Ok(cur_bytes) => ("modified", Some(cur_bytes.len() as u64)),
+                Err(_) => ("onlyInSnapshot", None),
+            },
         };
-        diffs.push(SnapshotDiffEntry {
-            path: rel,
-            status: status.to_owned(),
-            snapshot_size: snap_bytes.map(|b| b.len() as u64),
-            current_size: cur_bytes.map(|b| b.len() as u64),
-        });
+        by_path.insert(
+            rel.clone(),
+            SnapshotDiffEntry {
+                path: rel,
+                status: status.to_owned(),
+                snapshot_size: Some(snap_len),
+                current_size,
+            },
+        );
+        Ok(())
+    })?;
+
+    for rel in shared_files(project_root, FilterConfig::default()) {
+        if by_path.contains_key(&rel) {
+            continue;
+        }
+        if let Ok(abs) = place(project_root, &rel)
+            && let Ok(meta) = fs::metadata(&abs)
+        {
+            by_path.insert(
+                rel.clone(),
+                SnapshotDiffEntry {
+                    path: rel,
+                    status: "onlyInProject".to_owned(),
+                    snapshot_size: None,
+                    current_size: Some(meta.len()),
+                },
+            );
+        }
     }
-    Ok(diffs)
+    Ok(by_path.into_values().collect())
 }
 
 /// Reads one file's bytes from a snapshot (e.g. for diff preview in Monaco) without unpacking
@@ -497,6 +568,9 @@ pub fn read_snapshot_file(
     let mut archive = Archive::new(decoder);
     for entry_res in archive.entries()? {
         let entry = entry_res?;
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
         let path_str = entry.path()?.to_string_lossy().replace('\\', "/");
         if clean_path(&path_str).ok().as_deref() == Some(rel.as_str()) {
             let mut data = Vec::new();
@@ -554,7 +628,14 @@ pub fn restore_whole_project(
     passphrase: Option<&str>,
 ) -> Result<SnapshotMeta> {
     let (_meta, gz) = load_archive_gz(data_dir, project_root, snapshot_id, passphrase)?;
-    let snap_files = unpack_snapshot_map(&gz)?;
+    // Pass 1: validate every path and total uncompressed size before mutating the project.
+    let mut snap_paths = BTreeSet::new();
+    stream_snapshot_entries(&gz, |rel, _bytes| {
+        let _ = place(project_root, &rel)?;
+        snap_paths.insert(rel);
+        Ok(())
+    })?;
+
     let safety = create_snapshot(
         data_dir,
         project_root,
@@ -570,7 +651,7 @@ pub fn restore_whole_project(
 
     // Remove project files that exist now (inside the synced scope) but not in the snapshot.
     for rel in shared_files(project_root, FilterConfig::default()) {
-        if !snap_files.contains_key(&rel)
+        if !snap_paths.contains(&rel)
             && let Ok(abs) = place(project_root, &rel)
             && abs.is_file()
         {
@@ -578,13 +659,15 @@ pub fn restore_whole_project(
         }
     }
 
-    for (rel, bytes) in snap_files {
+    // Pass 2: stream files directly to disk one entry at a time.
+    stream_snapshot_entries(&gz, |rel, bytes| {
         let abs = place(project_root, &rel)?;
         if let Some(parent) = abs.parent() {
             fs::create_dir_all(parent)?;
         }
         files::write(&abs, &bytes, true, true)?;
-    }
+        Ok(())
+    })?;
     Ok(safety)
 }
 
@@ -696,6 +779,25 @@ fn push_snapshot_to_isolated_git_remote(
     branch: &str,
     passphrase: Option<&str>,
 ) -> Result<()> {
+    if remote_url.trim().is_empty()
+        || remote_url.trim_start().starts_with('-')
+        || remote_url.contains('\0')
+    {
+        return Err(Error::new(
+            ErrorCode::NoPermissions,
+            "Invalid Git backup remote URL",
+        ));
+    }
+    if branch.trim().is_empty()
+        || branch.trim_start().starts_with('-')
+        || branch.chars().any(|c| c.is_whitespace() || c.is_control())
+        || branch.contains("..")
+    {
+        return Err(Error::new(
+            ErrorCode::NoPermissions,
+            "Invalid Git backup branch name",
+        ));
+    }
     let dir = project_backup_dir(data_dir, project_root);
     let export_repo = dir.join("git-export");
     fs::create_dir_all(&export_repo)?;
@@ -743,7 +845,12 @@ fn push_snapshot_to_isolated_git_remote(
         msg.push_str(note);
     }
     run_git(&["commit", "--quiet", "-m", &msg])?;
-    run_git(&["push", remote_url, &format!("HEAD:refs/heads/{branch}")])?;
+    run_git(&[
+        "push",
+        "--",
+        remote_url,
+        &format!("HEAD:refs/heads/{branch}"),
+    ])?;
     Ok(())
 }
 

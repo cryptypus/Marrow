@@ -2,7 +2,7 @@
 use std::{
     process::{Child, Stdio},
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -53,6 +53,7 @@ impl Progress {
 struct Runner {
     child: Child,
     family: Family,
+    attempt: Arc<()>,
 }
 
 impl Drop for Runner {
@@ -120,7 +121,7 @@ impl LocalModels {
         if ready(&client).await {
             return Ok(());
         }
-        {
+        let attempt = {
             let mut runner = lock(&self.runner);
             let running = runner
                 .as_mut()
@@ -141,9 +142,17 @@ impl LocalModels {
                     .stderr(Stdio::null())
                     .spawn()?;
                 let family = Family::of(&child);
-                *runner = Some(Runner { child, family });
+                let attempt = Arc::new(());
+                *runner = Some(Runner {
+                    child,
+                    family,
+                    attempt: Arc::clone(&attempt),
+                });
+                Some(attempt)
+            } else {
+                None
             }
-        }
+        };
         let until = Instant::now() + Duration::from_secs(15);
         while Instant::now() < until {
             if ready(&client).await {
@@ -151,7 +160,17 @@ impl LocalModels {
             }
             tokio::time::sleep(Duration::from_millis(250)).await;
         }
-        self.stop();
+        if let Some(attempt) = attempt {
+            let mut runner = lock(&self.runner);
+            if runner
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(&current.attempt, &attempt))
+            {
+                let stopped = runner.take();
+                drop(runner);
+                drop(stopped);
+            }
+        }
         Err(Error::new(
             ErrorCode::Unavailable,
             "Ollama did not answer on port 11434. Check that the port is available and try again.",

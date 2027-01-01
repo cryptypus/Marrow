@@ -330,9 +330,16 @@ impl Workshop {
             .iter()
             .find(|team| team.seat.id == seat)
             .cloned();
-        let Some(team) = team.filter(|team| lock(&team.run).ended.is_some()) else {
+        let Some(team) = team else {
             return false;
         };
+        {
+            let mut run = lock(&team.run);
+            if run.ended.is_none() {
+                return false;
+            }
+            run.ended = None;
+        }
         self.go(&team, Some(why.to_owned()));
         true
     }

@@ -645,6 +645,9 @@ async fn ask_openai(
     }
     let sent = openai(model, key, reqwest::Method::POST, "chat/completions")?.json(&body);
     let mut response = send(sent, key).await?;
+    const MAX_SSE_LINE: usize = 2 * 1024 * 1024;
+    const MAX_REPLY: usize = 8 * 1024 * 1024;
+    let mut reply_bytes = 0;
     let mut waiting = Vec::new();
     let mut text = String::new();
     let mut calls: Vec<Call> = Vec::new();
@@ -657,9 +660,15 @@ async fn ask_openai(
             .await
             .map_err(|error| without(key, format!("The answer broke off: {}", root_of(&error))))?;
         let Some(bytes) = bytes else { break };
-        waiting.extend_from_slice(&bytes);
-        while let Some(end) = waiting.iter().position(|byte| *byte == b'\n') {
-            let line: Vec<u8> = waiting.drain(..=end).collect();
+        for segment in bytes.split_inclusive(|byte| *byte == b'\n') {
+            if waiting.len().saturating_add(segment.len()) > MAX_SSE_LINE {
+                return Err(without(key, "The model sent an oversized stream event"));
+            }
+            waiting.extend_from_slice(segment);
+            if segment.last() != Some(&b'\n') {
+                continue;
+            }
+            let line = std::mem::take(&mut waiting);
             let line = String::from_utf8_lossy(&line);
             let Some(data) = line.trim().strip_prefix("data:") else {
                 continue;
@@ -684,6 +693,19 @@ async fn ask_openai(
                 reason = Some(why.to_owned());
             }
             let delta = &choice["delta"];
+            let tool_calls = delta["tool_calls"].as_array().into_iter().flatten();
+            reply_bytes += delta["content"].as_str().map_or(0, str::len)
+                + tool_calls
+                    .clone()
+                    .map(|part| {
+                        part["id"].as_str().map_or(0, str::len)
+                            + part["function"]["name"].as_str().map_or(0, str::len)
+                            + part["function"]["arguments"].as_str().map_or(0, str::len)
+                    })
+                    .sum::<usize>();
+            if reply_bytes > MAX_REPLY {
+                return Err(without(key, "The model reply exceeded the 8 MB limit"));
+            }
             match delta["content"].as_str() {
                 Some(more) if !more.is_empty() => {
                     text.push_str(more);
@@ -691,7 +713,7 @@ async fn ask_openai(
                 }
                 _ => heard(Piece::Busy),
             }
-            for part in delta["tool_calls"].as_array().into_iter().flatten() {
+            for part in tool_calls {
                 let at = part["index"].as_u64().unwrap_or(calls.len() as u64) as usize;
                 if at > 100 {
                     continue;

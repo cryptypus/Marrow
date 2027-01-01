@@ -86,12 +86,7 @@ pub fn all() -> Vec<Shell> {
         .lines()
         .map(str::trim)
         .filter(|line| line.starts_with('/'));
-    // Terminal on macOS starts login shells, and people's settings rely on it.
-    let args: &[&str] = if cfg!(target_os = "macos") {
-        &["-l"]
-    } else {
-        &[]
-    };
+    let args = crate::platform::default_shell_args();
     let mut shells: Vec<Shell> = Vec::new();
     for path in std::iter::once(own.as_str()).chain(listed) {
         let Some(name) = path.rsplit('/').next() else {

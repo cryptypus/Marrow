@@ -653,8 +653,13 @@ impl Workshop {
     }
 
     fn instructions_of_project(&self) -> Option<String> {
+        use std::io::Read as _;
+        const MAX_BYTES: u64 = 160_000;
         ["AGENTS.md", "CLAUDE.md"].iter().find_map(|file| {
-            let bytes = fs::read(self.root.join(file)).ok()?;
+            let safe = crate::share::place(&self.root, file).ok()?;
+            let mut handle = fs::File::open(safe).ok()?;
+            let mut bytes = Vec::new();
+            handle.by_ref().take(MAX_BYTES).read_to_end(&mut bytes).ok()?;
             Some(if self.talks.trusts.load(Ordering::Relaxed) {
                 let words = cut(&String::from_utf8_lossy(&bytes), 40_000);
                 format!("The project's instructions, from {file}:\n\n{words}")

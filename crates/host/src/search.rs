@@ -77,7 +77,7 @@ fn globs(patterns: &[String]) -> Result<GlobSet> {
         for variant in [pattern.to_owned(), format!("{pattern}/**")] {
             let glob = GlobBuilder::new(&variant)
                 .literal_separator(true)
-                .case_insensitive(cfg!(any(windows, target_os = "macos")))
+                .case_insensitive(crate::platform::IS_CASE_INSENSITIVE_FS)
                 .build()
                 .map_err(Error::unknown)?;
             set.add(glob);

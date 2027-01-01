@@ -7,7 +7,11 @@ use std::{
     net::{Ipv4Addr, Shutdown, TcpListener, TcpStream},
     path::PathBuf,
     process::{Child, ChildStdin, ChildStdout, Stdio},
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{self, SyncSender, TrySendError},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -33,7 +37,7 @@ pub enum ServerEvent {
 }
 
 pub struct Server {
-    input: Mutex<Option<Box<dyn Write + Send>>>,
+    input: Mutex<Option<Writer>>,
     /// Missing for a second connection to a program that runs already.
     child: Option<Arc<Running>>,
     stream: Option<TcpStream>,
@@ -60,6 +64,33 @@ const LISTEN: Duration = Duration::from_secs(15);
 
 /// More than any real message, and small enough that a broken length cannot use up memory.
 const LARGEST_MESSAGE: usize = 512 * 1024 * 1024;
+const MAX_HEADER_LINE: u64 = 16 * 1024;
+const MAX_LOG_LINE: usize = 64 * 1024;
+const WRITE_QUEUE_LIMIT: usize = 4096;
+
+// One maximum-size message can be in flight. Small messages have a separate count limit.
+const WRITE_QUEUE_BYTES: usize = LARGEST_MESSAGE + 64;
+
+struct Writer {
+    send: SyncSender<Vec<u8>>,
+    buffered: Arc<AtomicUsize>,
+}
+
+fn spawn_writer(mut target: impl Write + Send + 'static) -> Writer {
+    let (send, read) = mpsc::sync_channel::<Vec<u8>>(WRITE_QUEUE_LIMIT);
+    let buffered = Arc::new(AtomicUsize::new(0));
+    let pending = Arc::clone(&buffered);
+    thread::spawn(move || {
+        while let Ok(bytes) = read.recv() {
+            let result = target.write_all(&bytes).and_then(|()| target.flush());
+            pending.fetch_sub(bytes.len(), Ordering::Relaxed);
+            if result.is_err() {
+                break;
+            }
+        }
+    });
+    Writer { send, buffered }
+}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -84,7 +115,7 @@ impl Server {
             notify(ServerEvent::Exit { code });
         });
         Ok(Self {
-            input: Mutex::new(Some(Box::new(stdin))),
+            input: Mutex::new(Some(spawn_writer(stdin))),
             child: Some(child),
             stream: None,
         })
@@ -137,20 +168,37 @@ impl Server {
             notify(ServerEvent::Exit { code });
         });
         Ok(Self {
-            input: Mutex::new(Some(Box::new(writing))),
+            input: Mutex::new(Some(spawn_writer(writing))),
             child,
             stream: Some(stream),
         })
     }
 
     pub fn send(&self, json: &str) -> Result<()> {
-        let mut input = lock(&self.input);
-        let input = input
-            .as_mut()
+        let input = lock(&self.input);
+        let writer = input
+            .as_ref()
             .ok_or_else(|| Error::unknown("The program has stopped"))?;
+        if json.len() > LARGEST_MESSAGE {
+            return Err(Error::unknown("The message exceeds the server size limit"));
+        }
+        let head = format!("Content-Length: {}\r\n\r\n", json.len());
+        let size = head.len() + json.len();
+        if writer.buffered.load(Ordering::Relaxed) + size > WRITE_QUEUE_BYTES {
+            return Err(Error::unknown("The server input queue is full"));
+        }
         // At once, or a slow connection would send the head by itself.
-        input.write_all(format!("Content-Length: {}\r\n\r\n{json}", json.len()).as_bytes())?;
-        Ok(input.flush()?)
+        let mut bytes = Vec::with_capacity(size);
+        bytes.extend_from_slice(head.as_bytes());
+        bytes.extend_from_slice(json.as_bytes());
+        writer.buffered.fetch_add(size, Ordering::Relaxed);
+        writer.send.try_send(bytes).map_err(|err| {
+            writer.buffered.fetch_sub(size, Ordering::Relaxed);
+            match err {
+                TrySendError::Full(_) => Error::unknown("The server input queue is full"),
+                TrySendError::Disconnected(_) => Error::unknown("The program has stopped"),
+            }
+        })
     }
 
     pub fn stop(&self) {
@@ -188,13 +236,22 @@ fn spawn(program: &Program, notify: &Notify) -> Result<(Running, ChildStdin, Chi
 
 fn log_lines(from: impl Read + Send + 'static, notify: Notify) {
     thread::spawn(move || {
-        for line in BufReader::new(from)
-            .split(b'\n')
-            .map_while(|line| line.ok())
-        {
-            notify(ServerEvent::Log {
-                text: String::from_utf8_lossy(&line).into_owned(),
-            });
+        let mut reader = BufReader::new(from);
+        let mut buf = Vec::new();
+        loop {
+            buf.clear();
+            let mut limited = reader.by_ref().take((MAX_LOG_LINE + 1) as u64);
+            match limited.read_until(b'\n', &mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {
+                    if buf.last() == Some(&b'\n') {
+                        buf.pop();
+                    }
+                    notify(ServerEvent::Log {
+                        text: String::from_utf8_lossy(&buf).into_owned(),
+                    });
+                }
+            }
         }
     });
 }
@@ -240,11 +297,22 @@ impl Drop for Server {
 /// Reads one message: headers, an empty line, then as many bytes as `Content-Length` says.
 fn read_message(reader: &mut impl BufRead) -> Option<String> {
     let mut length = None;
+    let mut headers = 0usize;
     loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).ok()? == 0 {
+        headers += 1;
+        if headers > 64 {
             return None;
         }
+        let mut raw = Vec::new();
+        let read = reader
+            .by_ref()
+            .take(MAX_HEADER_LINE + 1)
+            .read_until(b'\n', &mut raw)
+            .ok()?;
+        if read == 0 || raw.len() as u64 > MAX_HEADER_LINE {
+            return None;
+        }
+        let line = String::from_utf8_lossy(&raw);
         let line = line.trim();
         if line.is_empty() {
             // Some servers print a stray empty line first.
@@ -260,8 +328,17 @@ fn read_message(reader: &mut impl BufRead) -> Option<String> {
                 .filter(|size| *size <= LARGEST_MESSAGE);
         }
     }
-    let mut body = vec![0; length?];
-    reader.read_exact(&mut body).ok()?;
+    let expected = length?;
+    // Read incrementally instead of allocating up to 512 MB upfront before any body arrives.
+    let mut body = Vec::with_capacity(expected.min(64 * 1024));
+    reader
+        .by_ref()
+        .take(expected as u64)
+        .read_to_end(&mut body)
+        .ok()?;
+    if body.len() != expected {
+        return None;
+    }
     Some(String::from_utf8_lossy(&body).into_owned())
 }
 
