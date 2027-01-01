@@ -11,4 +11,6 @@ design/options/
 !/README.md
 !/docs/
 !/docs/*.md
+!/.github/release-notes/
+!/.github/release-notes/*.md
 

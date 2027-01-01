@@ -37,7 +37,7 @@ jobs:
           - { system: ubuntu-24.04, name: Linux x64 }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Packages for the web view
@@ -115,22 +115,10 @@ jobs:
           pattern: Marrow-*
           path: release-artifacts
           merge-multiple: true
-      - name: Verify packages and publish
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          INPUT_TAG: ${{ inputs.tag }}
+      - name: Verify packages and checksums
         run: |
           set -euo pipefail
           VERSION="$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
-          TAG="${INPUT_TAG:-v${VERSION}}"
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            TAG="$GITHUB_REF_NAME"
-          fi
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$TAG" != "v$VERSION" ]]; then
-            echo "Release tag $TAG must match workspace version $VERSION" >&2
-            exit 1
-          fi
-
           mkdir -p release-files
           installers=(
             "Marrow_${VERSION}_x64-setup.exe"
@@ -149,6 +137,54 @@ jobs:
           done
           (cd release-files && sha256sum "${installers[@]}" > SHA256SUMS.txt)
 
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          TAG="${INPUT_TAG:-v${VERSION}}"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$TAG" != "v$VERSION" ]]; then
+            echo "Release tag $TAG must match workspace version $VERSION" >&2
+            exit 1
+          fi
+
+          notes=".github/release-notes/${VERSION}.md"
+          if [[ -f "$notes" ]]; then
+            cp "$notes" release-notes.md
+          else
+            printf '# Marrow %s\n\nThis update includes the changes since the last release.\n\n' "$VERSION" > release-notes.md
+          fi
+          cat >> release-notes.md <<EOF
+
+          ### Downloads
+
+          | File | Description |
+          | --- | --- |
+          | \`Marrow_${VERSION}_x64-setup.exe\` | Windows x64 installer with an optional File Explorer context menu for files and folders. |
+          | \`Marrow_${VERSION}_aarch64.dmg\` | macOS on Apple silicon |
+          | \`Marrow_${VERSION}_x64.dmg\` | macOS on Intel |
+          | \`Marrow_${VERSION}_amd64.deb\` | Debian and Ubuntu on x64 |
+          | \`Marrow_${VERSION}_amd64.AppImage\` | Linux on x64. Make the file executable before opening it. |
+          | \`SHA256SUMS.txt\` | SHA-256 checksums for all five downloads |
+
+          ### Installation notes
+
+          The Windows x64 installer was tested on Windows 11. It is unsigned, so Windows SmartScreen may show a warning.
+
+          The macOS builds are not notarized by Apple. Use the Intel build on Intel Macs and the arm64 build on Apple silicon.
+
+          ### SHA-256
+
+          \`\`\`text
+          EOF
+          cat release-files/SHA256SUMS.txt >> release-notes.md
+          printf '```\n' >> release-notes.md
+
           tag_args=(--target "$GITHUB_SHA")
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             tag_args=(--verify-tag)
@@ -159,5 +195,10 @@ jobs:
             fi
             tag_args=(--verify-tag)
           fi
-          gh release create "$TAG" release-files/* "${tag_args[@]}" \
-            --title "Marrow $TAG" --generate-notes
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "Marrow ${VERSION}" --notes-file release-notes.md
+            gh release upload "$TAG" release-files/* --clobber
+          else
+            gh release create "$TAG" release-files/* "${tag_args[@]}" \
+              --title "Marrow ${VERSION}" --notes-file release-notes.md
+          fi
