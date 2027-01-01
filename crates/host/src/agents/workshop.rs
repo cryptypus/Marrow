@@ -740,6 +740,16 @@ impl Workshop {
         most: Option<Mode>,
         is_fresh: bool,
     ) -> Arc<Seat> {
+        // Even a gone agent keeps its board identity. Never reuse another
+        // device's ID or open the corresponding working copy.
+        let device = self.sender().device;
+        let reserved = self.with_board(|board| {
+            board
+                .agents()
+                .filter(|agent| agent.device != device)
+                .map(|agent| agent.id.clone())
+                .collect::<std::collections::HashSet<_>>()
+        });
         let mut seats = lock(&self.seats);
         let plain: String = program
             .to_lowercase()
@@ -771,7 +781,7 @@ impl Workshop {
                 // One that sleeps is only for its own session; see `return_to`.
                 !is_own && state.connections == 0 && !Self::can_wake(seat, &state, &settings)
             }) && !(is_fresh && place.exists());
-            if is_free {
+            if is_free && !reserved.contains(&id) {
                 found = Some(id);
             }
             number += 1;
@@ -1342,6 +1352,10 @@ impl Workshop {
 
     /// The same, without waiting for what comes of it.
     fn act_quietly(&self, agent: Option<&str>, act: Act) {
+        // A finishing call must not announce presence again during shutdown.
+        if self.is_closed() && matches!(act, Act::Here { .. }) {
+            return;
+        }
         let live = lock(&self.live).clone();
         match live {
             Some(live) if !live.is_host() => {
@@ -1437,6 +1451,15 @@ impl Workshop {
         self.stop_all_teams();
         self.stop_all_calls();
         self.end_commands(Families::close);
+        // Leave, never dismiss. Keep copies, messages, memory and pending work.
+        let external: Vec<_> = lock(&self.seats)
+            .values()
+            .filter(|seat| !seat.is_own && !seat.is_quiet)
+            .map(|seat| seat.id.clone())
+            .collect();
+        for id in external {
+            self.act_quietly(Some(&id), Act::Leave);
+        }
         self.settle();
         self.changed();
     }

@@ -2,7 +2,11 @@
 //! as Claude Code, and passes what they want on to the running Marrow. The library speaks the
 //! revisions with and without a handshake.
 
-use std::{borrow::Cow, path::Path, sync::Arc};
+use std::{
+    borrow::Cow,
+    path::Path,
+    sync::{Arc, Once},
+};
 
 use rmcp::{
     ServerHandler, ServiceExt,
@@ -24,6 +28,7 @@ use super::{
 use crate::{Error, Result};
 
 struct Clerk {
+    presence: Arc<Once>,
     visitor: Visitor,
 }
 
@@ -79,11 +84,16 @@ impl ServerHandler for Clerk {
         }
         let args = Value::Object(request.arguments.unwrap_or_default());
         let visitor = self.visitor.clone();
+        let presence = Arc::clone(&self.presence);
         let session = serde_json::to_value(&context.meta)
             .ok()
             .and_then(|meta| wake::session_of(&visitor.program, &meta));
         let reply = tokio::task::spawn_blocking(move || {
             let mut reply = visitor.call_in(session, &name, args);
+            // Tool discovery alone must not bring an agent back after startup.
+            if !reply.is_error {
+                presence.call_once(|| visitor.clone().stay());
+            }
             if name == "status" && !reply.is_error {
                 reply.text.push_str(&how_to_wake(&visitor, &reply.text));
             }
@@ -104,15 +114,17 @@ impl ServerHandler for Clerk {
 /// Runs until the program that started it closes the input.
 pub fn serve(data_dir: &Path, program: &str, folder: &Path) -> Result<()> {
     let visitor = Visitor::new(data_dir, program, &display_name(program), folder);
-    visitor.clone().stay();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
     let result = runtime.block_on(async {
-        let running = Clerk { visitor }
-            .serve(stdio())
-            .await
-            .map_err(Error::unknown)?;
+        let running = Clerk {
+            visitor,
+            presence: Arc::default(),
+        }
+        .serve(stdio())
+        .await
+        .map_err(Error::unknown)?;
         running.waiting().await.map_err(Error::unknown)?;
         Ok(())
     });
