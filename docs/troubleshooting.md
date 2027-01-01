@@ -17,8 +17,9 @@ Use **Force Stop** in the chat or run **Force Stop the Current Chat** from the c
 The test launcher assigns a fresh loopback CDP port and a separate profile for
 each Marrow process. To check startup before running the whole suite, run
 `pnpm test:app tests/app/startup.test.ts` in `app/` after building the app.
-If the runner cannot connect, the error includes the endpoint it tried and the
-last Playwright connection error.
+The smoke test also reopens the same profile after a forced exit. The launcher
+waits for WebView2 to release the profile before reuse. If the runner cannot
+connect, the error includes the endpoint and the last Playwright connection error.
 
 ### Windows SmartScreen warns about an unrecognised app
 The release installer (`Marrow_0.1.2_x64-setup.exe`) is not code-signed yet. Click **More info → Run anyway** after verifying the SHA-256 checksum against the release.
@@ -90,6 +91,12 @@ Marrow allows only one agent to edit a given file at a time to prevent conflicti
 - If an agent disconnected while holding a file, open the **Agents** sidebar under **Kept files** and click **Free its files…** (people are always free to edit regardless of agent locks).
 
 ### Model errors (missing key, refused, connection failed, or truncated answer)
+
+For a free local model, open **Models and Set-Up** and select **Download local
+model**. Install [Ollama](https://ollama.com/download) first if the runtime is
+missing. Choose 1.5B for a smaller download (986 MB) or 7B for a larger model
+(4.7 GB). Marrow connects the model to chat when it has downloaded and loaded.
+If loading runs out of memory, retry with the smaller model.
 - Open **AI: Models and Set-Up** to verify provider, endpoint URL, model name, and API key.
 - On Linux, storing API keys requires a running **Secret Service** daemon (e.g., GNOME Keyring or KWallet).
 - For local models (Ollama, LM Studio, `llama.cpp`), verify the local server is running and matches the configured base URL.
@@ -124,7 +131,14 @@ Toggle Source Control off temporarily via the power button in the Source Control
 The active debugger rejected the breakpoint (for example, uncompiled code, missing debug symbols, or an unsupported conditional/log breakpoint type). Hover the hollow breakpoint to see the debugger's reason.
 
 ### Program waits for keyboard input (`stdin`) while debugging
-The built-in debugger does not attach an interactive terminal to the debugged process. Run interactive programs inside the integrated terminal instead.
+For Python or Node, set `"console": "integratedTerminal"` in the launch
+configuration. When the adapter asks Marrow to start the debug target in a
+terminal, Marrow opens a terminal tab where you can type. For an adapter that
+does not support terminal requests, run the program in the Terminal panel.
+
+Select the adapter's `Debug: …` channel in **Output** for diagnostic messages.
+The **Breakpoints** section in **Run and Debug** shows the exception filters
+offered by the active adapter.
 
 ---
 
@@ -135,6 +149,11 @@ Failures are never silent: check the error message and **Retry** action in the *
 
 ### Wrong or lost encryption passphrase
 Off-device backups are encrypted with XChaCha20-Poly1305 + Argon2id and Marrow does not store the passphrase. Without the original passphrase, encrypted off-device snapshots cannot be decrypted.
+
+Use the lock button in **Backups** to set and confirm the passphrase for this
+session. The panel shows **Locking on for this session** when the passphrase is
+ready. Local snapshots use the existing local storage format. Use the
+**Automatic backups** switch to pause or resume scheduled snapshots.
 
 ---
 
@@ -153,3 +172,13 @@ Normal window closes and folder switches terminate child process trees automatic
 ### Where to find logs
 - **Git & Language Servers**: Bottom panel → **Output** (`Ctrl+Shift+U`) → select channel.
 - **Agent actions & tool calls**: Stored locally per project in your Marrow data folder (`%APPDATA%\Marrow` on Windows, `~/Library/Application Support/Marrow` on macOS, `~/.config/marrow` on Linux).
+
+## File watching and drops
+
+If the system reports missed file changes, Marrow automatically rereads open
+files, Explorer, settings, shortcuts, and Git status. Unsaved text stays in its
+buffer. Review any conflict Marrow shows before saving.
+
+Drop local files on Marrow to open them as tabs. Drop a folder to open it in a
+separate project window. For attachments or other virtual files, save them to
+disk before dropping them.

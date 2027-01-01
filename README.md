@@ -114,7 +114,8 @@ marrow --help                       # help without opening a window
 - **Shared agent board**: group chat for people and agents (`Everyone`), tasks, one-agent-per-file locks, isolated working copies, and diff review before accepting changes
 - **Editor & languages**: Monaco tabs, splits, minimap, multi-cursor, crash recovery, and LSP diagnostics, completions, inlay hints, and formatting
 - **Git & debugging**: Source Control over your installed `git`, side-by-side diffs, commit history, and DAP debugging (`lldb-dap`, `debugpy`, `js-debug`, `dlv`)
-- **Terminals & viewers**: `xterm.js` tabs and splits, Markdown live preview, images, PDF, audio/video, hex viewer for huge files, and a built-in browser
+- **Terminals & viewers**: `xterm.js` tabs and splits, Markdown live preview, images, PDF, audio/video, hex viewer for huge files, and a built-in browser that opens beside the editor from the title bar
+- **Plugins** add commands, toolbar and status-bar buttons, dialogs, JavaScript text tools, themes, and fonts through one API shared by both manifest versions. See the [plugin authoring guide](docs/plugins.md).
 - **Backups**: automatic local snapshots and optional off-device copies encrypted with XChaCha20-Poly1305 and Argon2id
 - **Customisation**: Ayu Dark, Mirage, Light, and High Contrast themes, `settings.json` / `keybindings.json`, shortcut presets, and hideable UI parts
 

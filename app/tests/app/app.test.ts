@@ -160,6 +160,18 @@ describe.concurrent("the running app", () => {
       ["This is bad"],
     );
 
+    await run(app, "workbench.action.showAllSymbols");
+    await app.page.getByRole("combobox").fill("#otherThing");
+    await app.page.getByRole("option", { name: /otherThing/ }).click();
+    await until(async () => (await state(app)).activeFile, join(folder, "other.fake"));
+
+    await open(app, main, { line: 1, column: 2 });
+    await run(app, "marrow.architecture.calls");
+    await app.page.getByRole("heading", { name: "Call Hierarchy", exact: true }).waitFor();
+    await app.page.getByText("2 sites", { exact: true }).waitFor();
+    await app.page.getByRole("button", { name: /^caller / }).click();
+    await until(async () => (await state(app)).activeFile, join(folder, "other.fake"));
+
     await open(app, main, { line: 1, column: 2 });
     await app.page.keyboard.press("F12");
     await until(async () => (await state(app)).activeFile, join(folder, "other.fake"));

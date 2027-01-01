@@ -4,7 +4,7 @@
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -122,17 +122,31 @@ export async function pictures(name: string) {
   );
 }
 
-/** A web view that is still ending would refuse the next one with the same data. */
-async function webViewEnded(data: string) {
-  for (let count = 0; count < 100; count += 1) {
-    try {
-      rmSync(join(data, "webview/EBWebView/lockfile"));
-      return;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+async function webViewPid(browser: Browser) {
+  const cdp = await browser.newBrowserCDPSession();
+  try {
+    const { processInfo } = await cdp.send("SystemInfo.getProcessInfo");
+    const pid = processInfo.find(({ type }) => type === "browser")?.id;
+    if (!pid) throw new Error("WebView2 did not report its browser process ID.");
+    return pid;
+  } finally {
+    await cdp.detach();
   }
+}
+
+/** The test can reuse the profile once its browser process has released it. */
+async function webViewEnded(pid: number) {
+  const end = Date.now() + 10_000;
+  while (Date.now() < end) {
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
+      throw error;
+    }
+    await delay(100);
+  }
+  throw new Error(`WebView2 (PID ${pid}) still holds the test profile after Marrow exited.`);
 }
 
 export async function launch(words: string[] = [], dataDir?: string): Promise<RunningApp> {
@@ -150,6 +164,7 @@ export async function launch(words: string[] = [], dataDir?: string): Promise<Ru
   });
   const ended = new Promise<void>((resolve) => child.once("close", () => resolve()));
   const problems: string[] = [];
+  let browserPid: number | undefined;
   const kill = async () => {
     if (child.pid && child.exitCode === null && child.signalCode === null) {
       const terminated = spawnSync("taskkill", ["/f", "/t", "/pid", String(child.pid)], {
@@ -169,7 +184,7 @@ export async function launch(words: string[] = [], dataDir?: string): Promise<Ru
     } finally {
       timer.abort();
     }
-    await webViewEnded(data);
+    if (browserPid !== undefined) await webViewEnded(browserPid);
   };
   try {
     await new Promise<void>((resolve, reject) => {
@@ -177,6 +192,7 @@ export async function launch(words: string[] = [], dataDir?: string): Promise<Ru
       child.once("spawn", resolve);
     });
     const browser = await connect(port, child);
+    browserPid = await webViewPid(browser);
     const context = browser.contexts()[0];
     if (!context) throw new Error("The app has no page");
     const page = context.pages()[0] ?? (await context.waitForEvent("page", { timeout: 30_000 }));
@@ -184,6 +200,9 @@ export async function launch(words: string[] = [], dataDir?: string): Promise<Ru
       if (message.type() === "error") problems.push(`${message.text()} ${message.location().url}`);
     });
     page.on("pageerror", (error) => problems.push(error.stack ?? error.message));
+    await page.addInitScript(() => {
+      window.browserReloadCount = 0;
+    });
     await page.waitForFunction(() => window.marrow && document.querySelector("footer"), undefined, {
       timeout: 30_000,
     });
