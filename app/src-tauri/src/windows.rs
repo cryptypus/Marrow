@@ -41,6 +41,7 @@ struct Open {
 
 pub struct Windows {
     pub data_dir: PathBuf,
+    isolated: bool,
     open: Mutex<HashMap<String, Open>>,
     next: AtomicU32,
 }
@@ -48,6 +49,7 @@ pub struct Windows {
 impl Windows {
     pub fn load(data_dir: Option<PathBuf>) -> Self {
         Self {
+            isolated: data_dir.is_some(),
             data_dir: data_dir.unwrap_or_else(platform::data_dir),
             open: Mutex::default(),
             next: AtomicU32::new(1),
@@ -190,6 +192,13 @@ fn create(app: &AppHandle, saved: Saved, files: Vec<Target>) -> tauri::Result<()
         .enable_clipboard_access()
         // Keep browser reload, print, find and zoom shortcuts out of the editor window.
         .browser_accelerator_keys(false);
+    // Elevated Windows CI runners ignore WebView2 env vars unless passed via environment options.
+    if windows.isolated
+        && let Ok(args) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
+        && !args.trim().is_empty()
+    {
+        builder = builder.additional_browser_args(args.trim());
+    }
     #[cfg(target_os = "macos")]
     {
         builder = builder
