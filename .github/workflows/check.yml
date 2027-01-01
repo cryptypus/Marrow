@@ -140,11 +140,12 @@ jobs:
             "Marrow_${VERSION}_amd64.AppImage"
           )
           for installer in "${installers[@]}"; do
-            if [[ ! -s "release-artifacts/$installer" ]]; then
-              echo "Missing release installer $installer" >&2
+            mapfile -d '' -t matches < <(find release-artifacts -type f -name "$installer" -size +0c -print0)
+            if [[ "${#matches[@]}" -ne 1 ]]; then
+              echo "Expected exactly one release installer named $installer" >&2
               exit 1
             fi
-            cp "release-artifacts/$installer" release-files/
+            cp "${matches[0]}" release-files/
           done
           (cd release-files && sha256sum "${installers[@]}" > SHA256SUMS.txt)
 
