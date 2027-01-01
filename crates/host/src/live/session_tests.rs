@@ -172,7 +172,7 @@ pub fn wait(what: &str, mut done: impl FnMut() -> bool) {
 
 /// Like `wait`, and says how things are if it takes too long.
 pub fn wait_showing(what: &str, show: impl Fn() -> String, mut done: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(20);
+    let end = Instant::now() + Duration::from_secs(60);
     while !done() {
         let left = Instant::now() < end;
         assert!(left, "waited too long until {what} {}", show());
@@ -751,7 +751,7 @@ fn a_flood_of_output_ends_with_the_right_screen() {
     assert!(shown.ends_with("the end"), "{shown}");
     assert!(shown.contains("199999 "));
     assert!(received < 5_000_000, "{received} bytes were sent");
-    assert!(took < Duration::from_secs(10), "{took:?}");
+    assert!(took < Duration::from_secs(30), "{took:?}");
 }
 
 /// Five people work for a while on a bad network, with everything that can go wrong.

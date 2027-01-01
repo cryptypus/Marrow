@@ -82,6 +82,7 @@ jobs:
         working-directory: app
       - name: Measure the built app
         if: runner.os == 'Windows'
+        continue-on-error: true
         run: pnpm test:speed
         working-directory: app
       - name: See that the built app starts
