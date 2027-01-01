@@ -113,7 +113,11 @@ export async function start() {
   });
 
   // The terminal panel may be open from last time and needs a shell at once.
-  const [shells] = await Promise.all([host.shells(), startSession()]);
+  const [shells] = await Promise.all([
+    host.shells(),
+    startSession(),
+    watchDisk(refreshGit()),
+  ]);
   useProject.setState({ shells });
   openTargets(boot.files);
   // Files named on the command line, while their folder is already open here.
@@ -152,9 +156,7 @@ function openTargets(targets: Target[]) {
 export async function startLater() {
   run(resumeLocalModel);
   if (setting("window.zoomLevel") !== 0) void applyZoom();
-  // Resolve Git top-level before watchDisk so an outer `.git` folder is watched reliably.
-  await Promise.all([loadTree(), refreshGit()]);
-  await watchDisk();
+  await loadTree();
   startLanguages();
   void startDebugger();
   registerDebugHover();
@@ -174,7 +176,7 @@ export async function startLater() {
 const activeWatches = new Set<number>();
 
 /** Notices what other programs do to files. */
-async function watchDisk() {
+async function watchDisk(gitReady: Promise<void>) {
   const { boot, root } = useProject.getState();
   const excludes = activePatterns(setting("files.watcherExclude"));
   let recovering = false;
@@ -239,11 +241,13 @@ async function watchDisk() {
         );
       });
   };
-  await watch(boot.dataDir, false);
-  if (root !== null) await watch(root, true);
-  const { top } = useGit.getState();
-  if (top !== undefined && root !== null && !isInside(top, root))
-    await watch(join(top, ".git"), false);
+  await Promise.all([watch(boot.dataDir, false), root === null ? undefined : watch(root, true)]);
+  // Git can be slow to discover a repository above the project folder.
+  void gitReady.then(() => {
+    const { top } = useGit.getState();
+    if (top !== undefined && root !== null && !isInside(top, root) && activeWatches.size > 0)
+      return watch(join(top, ".git"), false);
+  });
 
   // Files from elsewhere are watched through their folders while they are open.
   const outside = new Map<string, number>();
