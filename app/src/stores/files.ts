@@ -300,7 +300,7 @@ export function watchDocuments() {
 }
 
 /** Opens a folder in this window or a new one. */
-export async function openFolder(path?: string, newWindow = false) {
+export async function openFolder(path?: string, newWindow = projectRoot() !== null) {
   let chosen = path;
   if (chosen === undefined) {
     const answer = await openDialog({ directory: true, title: "Open Folder" });

@@ -589,6 +589,30 @@ fn someone_who_repeats_without_end_is_stopped() {
 }
 
 #[test]
+fn waiting_for_news_preserves_pending_work() {
+    let bench = Bench::new(&[]);
+    let shop = &bench.shop;
+    let ann = bench.agent("ann", Mode::Free);
+    ann.state.lock().unwrap().pending.push("run {}".to_owned());
+    for mood in [Mood::Working, Mood::Asking] {
+        shop.show_seat(&ann, mood, "Running tests");
+        ann.state.lock().unwrap().inbox.push("update".to_owned());
+        good(shop, &ann, "wait", json!({ "seconds": 1 }));
+        let agent = &shop.view().agents[0];
+        assert_eq!(agent.mood, mood);
+        assert_eq!(agent.doing, "Running tests");
+    }
+    shop.show_seat(&ann, Mood::Stopped, "Stopped");
+    shop.go_on(&ann.id).unwrap();
+    assert_eq!(shop.view().agents[0].mood, Mood::Waiting);
+    ann.state.lock().unwrap().pending.clear();
+    shop.show_seat(&ann, Mood::Working, "Finishing");
+    ann.state.lock().unwrap().inbox.push("done".to_owned());
+    good(shop, &ann, "wait", json!({ "seconds": 1 }));
+    assert_eq!(shop.view().agents[0].mood, Mood::Waiting);
+}
+
+#[test]
 fn slow_calls_come_later_and_words_of_others_are_marked() {
     let bench = Bench::new(&[("a.txt", "a\n")]);
     let shop = &bench.shop;
