@@ -756,6 +756,14 @@ fn a_flood_of_output_ends_with_the_right_screen() {
 
 /// Five people work for a while on a bad network, with everything that can go wrong.
 fn work_together(seed: u64) {
+    // Setup and teardown can panic outside the checks that print the full log.
+    if let Err(failure) = std::panic::catch_unwind(|| simulate_network(seed)) {
+        eprintln!("Replay five_people_on_a_bad_network with MARROW_SEED={seed}");
+        std::panic::resume_unwind(failure);
+    }
+}
+
+fn simulate_network(seed: u64) {
     use rand::{Rng, SeedableRng, rngs::StdRng, seq::SliceRandom};
     let mut random = StdRng::seed_from_u64(seed);
     let mut net = Net::new(random.gen_range(0..30), random.gen_range(0..30));
