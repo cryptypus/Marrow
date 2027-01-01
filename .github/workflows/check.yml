@@ -10,7 +10,7 @@ on:
       publish:
         description: "Publish a GitHub Release after all checks pass"
         required: false
-        default: true
+        default: false
         type: boolean
       tag:
         description: "Release tag (defaults to v<version> from Cargo.toml)"
@@ -18,7 +18,7 @@ on:
         type: string
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
@@ -31,9 +31,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { system: windows-latest, name: Windows }
-          - { system: macos-latest, name: macOS }
-          - { system: ubuntu-24.04, name: Linux }
+          - { system: windows-latest, name: Windows x64 }
+          - { system: macos-latest, name: macOS arm64 }
+          - { system: macos-15-intel, name: macOS x64 }
+          - { system: ubuntu-24.04, name: Linux x64 }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.system }}
     timeout-minutes: 60
@@ -114,43 +115,48 @@ jobs:
           pattern: Marrow-*
           path: release-artifacts
           merge-multiple: true
-      - name: Collect installers and checksums
-        run: |
-          mkdir -p release-files
-          find release-artifacts -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} release-files/ \;
-          for ext in exe dmg deb AppImage; do
-            if ! compgen -G "release-files/*.${ext}" >/dev/null; then
-              echo "Missing expected *.${ext} release package" >&2
-              exit 1
-            fi
-          done
-          ls -lh release-files
-          (cd release-files && sha256sum * > SHA256SUMS.txt)
-          cat release-files/SHA256SUMS.txt
-      - name: Publish GitHub Release
+      - name: Verify packages and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ inputs.tag }}
         run: |
+          set -euo pipefail
+          VERSION="$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
+          TAG="${INPUT_TAG:-v${VERSION}}"
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="$GITHUB_REF_NAME"
-          elif [[ -n "$INPUT_TAG" ]]; then
-            TAG="$INPUT_TAG"
-          else
-            VERSION="$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)"
-            TAG="v${VERSION}"
           fi
-
-          if [[ ! "$TAG" =~ ^v[0-9A-Za-z._-]+$ ]]; then
-            echo "Invalid release tag: $TAG" >&2
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$TAG" != "v$VERSION" ]]; then
+            echo "Release tag $TAG must match workspace version $VERSION" >&2
             exit 1
           fi
 
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-files/* --clobber
-          else
-            gh release create "$TAG" release-files/* \
-              --target "$GITHUB_SHA" \
-              --title "Marrow $TAG" \
-              --generate-notes
+          mkdir -p release-files
+          installers=(
+            "Marrow_${VERSION}_x64-setup.exe"
+            "Marrow_${VERSION}_aarch64.dmg"
+            "Marrow_${VERSION}_x64.dmg"
+            "Marrow_${VERSION}_amd64.deb"
+            "Marrow_${VERSION}_amd64.AppImage"
+          )
+          for installer in "${installers[@]}"; do
+            if [[ ! -s "release-artifacts/$installer" ]]; then
+              echo "Missing release installer $installer" >&2
+              exit 1
+            fi
+            cp "release-artifacts/$installer" release-files/
+          done
+          (cd release-files && sha256sum "${installers[@]}" > SHA256SUMS.txt)
+
+          tag_args=(--target "$GITHUB_SHA")
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag_args=(--verify-tag)
+          elif gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha > tag-sha.txt 2>/dev/null; then
+            if [[ "$(cat tag-sha.txt)" != "$GITHUB_SHA" ]]; then
+              echo "Existing tag $TAG points to a different commit" >&2
+              exit 1
+            fi
+            tag_args=(--verify-tag)
           fi
+          gh release create "$TAG" release-files/* "${tag_args[@]}" \
+            --title "Marrow $TAG" --generate-notes

@@ -11,7 +11,7 @@
 
 **A local desktop IDE for working with teammates and AI agents, built in Rust and TypeScript.**
 
-![Version](https://img.shields.io/badge/VERSION-0.1.3-ff5b45?style=for-the-badge&labelColor=2b313a)
+![Version](https://img.shields.io/badge/VERSION-0.1.4-ff5b45?style=for-the-badge&labelColor=2b313a)
 ![Platform](https://img.shields.io/badge/PLATFORM-WINDOWS%20%E2%80%A2%20MACOS%20%E2%80%A2%20LINUX-2563eb?style=for-the-badge&labelColor=2b313a)
 
 ![Rust](https://img.shields.io/badge/Rust-2024-b7410e?style=flat-square&logo=rust&logoColor=white&labelColor=1c2026)
@@ -33,9 +33,10 @@ Download from [Releases](https://github.com/cryptypus/Marrow/releases/latest) or
 
 | Platform | File | Status |
 | --- | --- | --- |
-| Windows 11 (x64) | [`Marrow_0.1.3_x64-setup.exe`](https://github.com/cryptypus/Marrow/releases/download/v0.1.3/Marrow_0.1.3_x64-setup.exe) | Tested on Windows 11 |
-| macOS (arm64) | [`Marrow_0.1.3_aarch64.dmg`](https://github.com/cryptypus/Marrow/releases/download/v0.1.3/Marrow_0.1.3_aarch64.dmg) | Tested in CI |
-| Linux (x64) | [`Marrow_0.1.3_amd64.deb`](https://github.com/cryptypus/Marrow/releases/download/v0.1.3/Marrow_0.1.3_amd64.deb) / [`Marrow_0.1.3_amd64.AppImage`](https://github.com/cryptypus/Marrow/releases/download/v0.1.3/Marrow_0.1.3_amd64.AppImage) | Tested in CI |
+| Windows 11 (x64) | [`Marrow_0.1.4_x64-setup.exe`](https://github.com/cryptypus/Marrow/releases/download/v0.1.4/Marrow_0.1.4_x64-setup.exe) | Tested on Windows 11 |
+| macOS (arm64) | [`Marrow_0.1.4_aarch64.dmg`](https://github.com/cryptypus/Marrow/releases/download/v0.1.4/Marrow_0.1.4_aarch64.dmg) | Tested in CI |
+| macOS (Intel x64) | [`Marrow_0.1.4_x64.dmg`](https://github.com/cryptypus/Marrow/releases/download/v0.1.4/Marrow_0.1.4_x64.dmg) | Tested in CI |
+| Linux (x64) | [`Marrow_0.1.4_amd64.deb`](https://github.com/cryptypus/Marrow/releases/download/v0.1.4/Marrow_0.1.4_amd64.deb) / [`Marrow_0.1.4_amd64.AppImage`](https://github.com/cryptypus/Marrow/releases/download/v0.1.4/Marrow_0.1.4_amd64.AppImage) | Tested in CI |
 
 The Windows installer installs per user and can add **Open with Marrow** / **Open in Marrow** to File Explorer's right-click menu for files and folders. It is not signed yet, so Windows may show a warning.
 
@@ -43,7 +44,7 @@ The Windows installer installs per user and can add **Open with Marrow** / **Ope
 <summary><strong>Verify the download</strong></summary>
 
 ```powershell
-Get-FileHash .\Marrow_0.1.3_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\Marrow_0.1.4_x64-setup.exe -Algorithm SHA256
 ```
 
 Compare the output with `SHA256SUMS.txt`.
