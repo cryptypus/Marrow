@@ -277,7 +277,12 @@
   }
 
   .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
     padding-inline: 12px;
+    white-space: nowrap;
   }
 
   .button-primary {
