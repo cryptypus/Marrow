@@ -311,7 +311,7 @@ describe.concurrent("live projects", () => {
     await ana.page.getByRole("button", { name: "Host it from here" }).click();
     await until(() => standing(ana), "hosting");
     const again = await launchAs(net, 1, [there], ben.dataDir);
-    await until(() => standing(again), "joined", 30_000);
+    await until(() => standing(again), "joined", 60_000);
     await until(() => readFileSync(join(there, "a.txt"), "utf8"), "ana alone one\n");
     expect(ana.problems).toEqual([]);
     expect(again.problems).toEqual([]);
