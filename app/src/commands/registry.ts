@@ -10,6 +10,7 @@ import { messageOf } from "../host/bridge";
 import type { Places } from "../menus/places";
 import { notify } from "../stores/notifications";
 import type { ViewKind } from "../viewers/kinds";
+import { checkArguments } from "./arguments";
 
 /** Commands that take an argument, and which. All others take none. */
 export interface CommandArguments {
@@ -93,6 +94,7 @@ export interface Command {
   enabled?: () => boolean;
   /** Not in the palette, because it needs an argument or makes sense only in its place. */
   hidden?: boolean;
+  menuOnly?: boolean;
   run: (args?: unknown) => unknown;
 }
 
@@ -125,14 +127,22 @@ export const commandById = (id: string): Command | undefined => commands.get(id)
 export const isEnabled = (id: string) => commands.get(id)?.enabled?.() !== false;
 
 /** Runs a command and gives its result. It fails if the command does. */
-export async function executeCommand<I extends string>(
-  id: I,
-  ...[args]: CommandArgs<I>
-): Promise<unknown> {
+async function dispatch(id: string, args: unknown, fromMenu: boolean): Promise<unknown> {
   const command = commands.get(id);
   if (!command) throw new Error(`There is no command ${id}`);
+  if (command.menuOnly && !fromMenu) throw new Error(`Command "${id}" needs a menu selection.`);
+  checkArguments(id, args, fromMenu);
   if (command.enabled?.() === false) return undefined;
   return await command.run(args);
+}
+
+export function executeCommand<I extends string>(id: I, ...[args]: CommandArgs<I>) {
+  return dispatch(id, args, false);
+}
+
+/** Only menu builders can supply a live selection, such as a terminal or editor. */
+export function runMenuCommand(id: string, selection: unknown) {
+  dispatch(id, selection, true).catch((error: unknown) => notify(messageOf(error)));
 }
 
 /** Runs a command for the user, who is told if it fails. */

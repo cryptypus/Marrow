@@ -21,7 +21,7 @@
 ![Monaco](https://img.shields.io/badge/Monaco-0.58-8c1f2d?style=flat-square&labelColor=1c2026)
 ![xterm.js](https://img.shields.io/badge/xterm.js-6-64748b?style=flat-square&labelColor=1c2026)
 
-[Install](#install) • [Screenshots](#screenshots) • [Features](#features) • [Performance](#performance) • [How it works](#how-it-works) • [Limits](#limits) • [Build](#build-from-source) • [Privacy](#privacy) • [Docs](#docs)
+[Install](#install) • [Open a project](#open-a-project) • [Screenshots](#screenshots) • [Features](#features) • [Performance](#performance) • [How it works](#how-it-works) • [Limits](#limits) • [Build](#build-from-source) • [Privacy](#privacy) • [Docs](#docs)
 
 </div>
 
@@ -51,18 +51,34 @@ Compare the output with `SHA256SUMS.txt`.
 
 </details>
 
-<details>
-<summary><strong>Command line</strong></summary>
+## Open a project
+
+Choose **File → Open Folder** or drop a folder onto the editor. The following instructions describe the current source build. Some features may be newer than the downloads listed above.
+
+| Drop location | What happens |
+| --- | --- |
+| File onto the editor | Opens the original file in a tab. |
+| Folder onto the editor | Shows the full path and asks whether you trust the folder. If a project or document is already open, you can choose the current window or a new one. |
+| Files or folders onto Marrow’s Explorer tree | Copies them into the target folder. Dropping on empty tree space copies them to the project root. |
+
+Only trust projects from sources you know. Project settings and tools can run code on your computer.
+
+On Windows, use **Ctrl+C** and **Ctrl+V** to copy files between File Explorer and Marrow’s Explorer. Marrow gives incoming copies unique names to avoid overwriting existing files. With the tree focused, **Ctrl+Z** undoes the last file operation.
+
+### Command line
+
+With the [local Windows shortcuts](#windows-folder-shortcuts-for-a-local-build) installed, type `marrow`, `.marrow` or `marrow .` in Command Prompt to open the current folder. Use `marrow "D:\My Project"` for another folder. Opening the same project again brings its existing window to the front.
+
+To call the executable directly from PowerShell, use its full path. For the local Windows build, run these examples from your project folder.
 
 ```powershell
-marrow path/to/project              # open a folder
-marrow src/main.rs:42:10            # open a file at line and column
-marrow --data-dir ./profile         # run with a separate settings folder
-marrow mcp                          # MCP bridge for external agents
-marrow --help                       # help without opening a window
+$marrow = "$env:LOCALAPPDATA\Programs\MarrowLocal\marrow.exe"
+& $marrow .                         # open the current folder
+& $marrow src/main.rs:42:10         # open a file at line and column
+& $marrow --data-dir ./profile      # run with a separate settings folder
+& $marrow mcp                       # MCP bridge for external agents
+& $marrow --help                    # help without opening a window
 ```
-
-</details>
 
 ---
 
@@ -119,6 +135,13 @@ marrow --help                       # help without opening a window
 - **Plugins** add commands, toolbar and status-bar buttons, dialogs, JavaScript text tools, themes, and fonts through one API shared by both manifest versions. See the [plugin authoring guide](docs/plugins.md).
 - **Backups**: automatic local snapshots and optional off-device copies encrypted with XChaCha20-Poly1305 and Argon2id
 - **Customisation**: Ayu Dark, Mirage, Light, and High Contrast themes, `settings.json` / `keybindings.json`, shortcut presets, and hideable UI parts
+
+### Window and menus
+
+- Right-click the **Activity Bar** or **Status Bar** to show or hide individual items. After hiding an item, right-click the same bar to reset its items.
+- On Windows, hover over **Maximize** to choose a zone in one of six layouts. Marrow’s picker resizes the window without showing previews of other apps.
+- Open **Help** for GitHub, documentation, release notes, and issue reporting. **About Marrow** includes version, system, and runtime details you can copy into a bug report.
+- Marrow checks command arguments at runtime, including those supplied by custom keybindings. Invalid arguments produce an error before the command runs.
 
 ---
 
@@ -179,7 +202,7 @@ File watching, search, Git, language servers, debuggers, terminals, live sync, b
 - Tested on Windows 11 x64. On macOS arm64 and Linux x64, [GitHub Actions](https://github.com/cryptypus/Marrow/actions/runs/53015327396) passed the Rust and interface tests, built the packages and confirmed that the app started. Installation and interactive use still need manual testing on those two platforms.
 - VS Code extensions do not run.
 - Live projects have only been tested between local instances on a simulated network, and built-in AI models only against scripted test servers so far.
-- Dragging files onto the window from the OS file manager is not supported yet.
+- Windows desktop tests exercise file and folder drops through Tauri events. Physical drags from the file manager and the native macOS menu bar still need manual verification.
 - Debugged programs do not get an interactive stdin terminal.
 - Agent commands run with your user account without an OS sandbox; unknown commands ask first.
 
@@ -203,6 +226,22 @@ pnpm tauri dev      # run in dev mode
 pnpm tauri build    # build the installer
 ```
 
+### Windows folder shortcuts for a local build
+
+From the repository root, run these commands in PowerShell to install a standalone build for your account.
+
+```powershell
+Set-Location app
+pnpm install
+pnpm build
+cargo build --locked -p marrow --features custom-protocol
+.\src-tauri\windows\install-local.ps1
+```
+
+The script installs the standalone app in `%LOCALAPPDATA%\Programs\MarrowLocal` and adds launchers in `%USERPROFILE%\.local\bin`. Open a new Command Prompt to use the [shortcuts](#command-line). In File Explorer, right-click a folder or its background and choose **Show more options → Open in Marrow**.
+
+The local build embeds the frontend and runs without a development server. To update it, close Marrow and repeat the steps above.
+
 <details>
 <summary><strong>Tests</strong></summary>
 
@@ -218,6 +257,15 @@ cargo fmt --check
 cargo clippy --all-targets
 cargo test
 ```
+
+To run the focused Windows tests against the standalone debug build, use PowerShell from `app/`.
+
+```powershell
+$env:MARROW_BUILD = "debug"
+pnpm test:app tests/app/platform.test.ts tests/app/filesystem.test.ts
+```
+
+These tests cover native Open and Save As dialogs, bar menus, command validation, file and folder drops, window layout, and unsaved changes.
 
 </details>
 

@@ -58,7 +58,13 @@ async function show() {
   });
   const menus = await Promise.all(
     MENUS.map(async ({ title, items }) =>
-      Submenu.new({ text: title, items: await Promise.all(items.map(build)) }),
+      Submenu.new({
+        text: title,
+        // About belongs in the application menu on macOS.
+        items: await Promise.all(
+          items.filter((item) => item !== "workbench.action.showAboutDialog").map(build),
+        ),
+      }),
     ),
   );
   await (await Menu.new({ items: [own, ...menus] })).setAsAppMenu();

@@ -4,7 +4,7 @@
  */
 import type { LucideIcon } from "lucide-react";
 
-import { commandById, isEnabled, registerCommand, runCommand } from "../commands/registry";
+import { commandById, isEnabled, registerCommand, runMenuCommand } from "../commands/registry";
 import type { MenuEntry } from "../components/Menu";
 import { setting } from "../stores/settings";
 import type { Places } from "./places";
@@ -19,7 +19,7 @@ export interface MenuItem<At> {
   /** Left out where it does not apply. */
   when?: (at: At) => boolean;
   /** Why it cannot be done just now. It is grey then. */
-  unless?: (at: At) => string | undefined;
+  unless?: (at: At) => string | undefined | Promise<string | undefined>;
   /** What the command gets. */
   with?: (at: At) => unknown;
   /** Makes the command, if it is only about what was clicked. It gets just that. */
@@ -36,6 +36,7 @@ export function defineMenu<P extends keyof Places>(place: P, ...more: MenuItem<P
     registerCommand(command, {
       title: typeof label === "string" ? label : command,
       hidden: true,
+      menuOnly: true,
       run: run as () => unknown,
     });
   }
@@ -50,7 +51,9 @@ let aiGroup: (<P extends keyof Places>(place: P, at: Places[P]) => AiGroup) | un
 export const setAiGroup = (group: typeof aiGroup) => (aiGroup = group);
 
 /** What enabled plugins contribute to right-click menus. */
-let pluginMenuGroup: (<P extends keyof Places>(place: P, at: Places[P]) => MenuItem<unknown>[]) | undefined;
+let pluginMenuGroup:
+  | (<P extends keyof Places>(place: P, at: Places[P]) => MenuItem<unknown>[])
+  | undefined;
 export const setPluginMenuGroup = (group: typeof pluginMenuGroup) => (pluginMenuGroup = group);
 
 /** Every place with the commands it can offer. */
@@ -76,7 +79,7 @@ function entryOf<At>(item: MenuItem<At>, at: At): MenuEntry[] {
       ...(icon ? { icon } : {}),
       ...(why === undefined ? {} : { why }),
       // After the menu has given the focus back.
-      run: () => setTimeout(() => runCommand<string>(command, ...([given] as unknown as []))),
+      run: () => setTimeout(() => runMenuCommand(command, given)),
     },
   ];
 }

@@ -35,7 +35,13 @@ const making: MenuItem<Files>[] = [
 const paste: MenuItem<Files> = {
   command: "filesExplorer.paste",
   // Shown grey, so that nobody looks for it.
-  unless: () => (canPaste() ? undefined : "nothing was copied"),
+  unless: async () => {
+    try {
+      return (await canPaste()) ? undefined : "nothing was copied";
+    } catch {
+      return "clipboard unavailable";
+    }
+  },
 };
 const moving: MenuItem<Files>[] = [
   { command: "filesExplorer.cut" },
@@ -59,9 +65,9 @@ const removing: MenuItem<Files>[] = [
   { command: "moveFileToTrash", label: "Delete" },
 ];
 
-let canPaste = () => true;
+let canPaste = async () => false;
 /** The explorer knows whether something was cut or copied there. */
-export const setCanPaste = (test: () => boolean) => {
+export const setCanPaste = (test: () => Promise<boolean>) => {
   canPaste = test;
 };
 
