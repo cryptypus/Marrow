@@ -91,7 +91,7 @@ export function AddonsView({ tools }: ViewProps) {
         <input
           type="search"
           aria-label="Search addons"
-          placeholder="Search addons (PlatformIO, GitLens…)"
+          placeholder="Search addons"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           className="field h-7 w-full text-xs"
@@ -117,7 +117,7 @@ export function AddonsView({ tools }: ViewProps) {
               {filteredInstalled.length === 0 ? (
                 <p className="px-2 py-1 text-xs text-secondary">
                   {installed.length === 0
-                    ? "No addons installed. Install PlatformIO or GitLens from the list below."
+                    ? "No addons installed."
                     : `No installed addons match “${query}”.`}
                 </p>
               ) : (
