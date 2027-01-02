@@ -5,10 +5,12 @@ import { fetchAddonManifest, loadAddonCatalog } from "../../src/addons/catalog";
 
 it("loads both desktop addons without network access and rejects unknown versions", async () => {
   vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
-  const request = vi.fn();
+  const request = vi.fn<typeof fetch>();
   vi.stubGlobal("fetch", request);
   const { addons } = await loadAddonCatalog();
-  expect(addons.map((entry) => entry.id)).toEqual(expect.arrayContaining(["gitlens", "platformio"]));
+  expect(addons.map((entry) => entry.id)).toEqual(
+    expect.arrayContaining(["gitlens", "platformio"]),
+  );
   for (const entry of addons) {
     expect(JSON.parse(await fetchAddonManifest(entry))).toMatchObject({
       id: entry.id,
