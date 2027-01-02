@@ -33,6 +33,7 @@ export const usePlatformIoState = create<PlatformIoStore>()(() => ({
 
 let registered = false;
 let unsubProject: (() => void) | null = null;
+let refreshSeq = 0;
 
 const SAFE_ENV_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 const SAFE_LIB_SPEC = /^[A-Za-z0-9._/@^~+-]{1,128}$/;
@@ -40,6 +41,11 @@ const SAFE_LIB_SPEC = /^[A-Za-z0-9._/@^~+-]{1,128}$/;
 /** Returns true only for safe PlatformIO environment names (no shell metacharacters). */
 export function isSafePlatformIoEnvName(name: string): boolean {
   return SAFE_ENV_NAME.test(name) && !name.startsWith("-");
+}
+
+/** Returns true only for safe PlatformIO library specs (no shell metacharacters or leading options). */
+export function isSafePlatformIoLibSpec(spec: string): boolean {
+  return SAFE_LIB_SPEC.test(spec) && !spec.startsWith("-") && !spec.includes("..");
 }
 
 /** Parses `platformio.ini` `[env:*]` sections into structured environment descriptors. */
@@ -127,13 +133,15 @@ async function readEnvironments(root: string): Promise<PlatformIoEnv[]> {
   }
 }
 
-async function refreshPlatformIoProject() {
+export async function refreshPlatformIoProject() {
+  const seq = ++refreshSeq;
   const root = projectRoot();
   if (!root) {
     usePlatformIoState.setState({ hasProject: false, envs: [], activeEnv: null });
     return;
   }
   const envs = await readEnvironments(root);
+  if (seq !== refreshSeq || projectRoot() !== root) return;
   const current = usePlatformIoState.getState().activeEnv;
   usePlatformIoState.setState({
     hasProject: envs.length > 0,
@@ -240,6 +248,7 @@ export function activatePlatformIoAddon() {
       const root = projectRoot();
       if (!root) return;
       const envs = await readEnvironments(root);
+      if (projectRoot() !== root) return;
       if (envs.length === 0) {
         inform("No [env:*] sections found in platformio.ini.");
         return;
@@ -286,8 +295,8 @@ export function activatePlatformIoAddon() {
       });
       if (!lib?.trim()) return;
       const spec = lib.trim();
-      if (!SAFE_LIB_SPEC.test(spec)) {
-        notify("Invalid library specifier: contains unsafe characters.");
+      if (!isSafePlatformIoLibSpec(spec)) {
+        notify("Invalid library specifier: must not start with '-' or contain unsafe characters.");
         return;
       }
       await runPioInTerminal(["pkg", "install", "-l", spec], `Installing ${spec}`);
@@ -300,6 +309,7 @@ export function activatePlatformIoAddon() {
 export function deactivatePlatformIoAddon() {
   if (!registered) return;
   registered = false;
+  refreshSeq++;
   unsubProject?.();
   unsubProject = null;
   usePlatformIoState.setState({ hasProject: false, envs: [], activeEnv: null });

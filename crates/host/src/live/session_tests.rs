@@ -841,9 +841,7 @@ fn simulate_network(seed: u64) {
             9 | 10 if !path.ends_with(".bin") => {
                 // A formatter that reads and writes at once.
                 let place = person.root().join(&path);
-                if let Ok(now) = fs::read_to_string(&place)
-                    && write_existing(&place, &format!("{now}{mark}\n")).is_ok()
-                {
+                if append_mark(&place, &mark).is_ok_and(|saved| saved) {
                     marks.push(mark);
                 }
             }
@@ -1000,14 +998,16 @@ fn simulate_network(seed: u64) {
     }
 }
 
-/// Like a formatter that has read a file, which may have been moved since.
-fn write_existing(place: &Path, text: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(place)?;
-    file.write_all(text.as_bytes())
+/// Save like a formatter without exposing a truncated file to the watcher.
+/// A move or concurrent save can invalidate the snapshot before replacement.
+fn append_mark(place: &Path, mark: &str) -> crate::Result<bool> {
+    let before = fs::metadata(place)?;
+    let modified = before.modified()?;
+    let text = fs::read_to_string(place)?;
+    let saved = crate::files::write_over(place, format!("{text}{mark}\n").as_bytes(), |now| {
+        now.len() == before.len() && now.modified().ok() == Some(modified)
+    })?;
+    Ok(saved.is_some())
 }
 
 fn disk_is_full(folder: &Path, is_full: bool) {

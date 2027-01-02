@@ -170,7 +170,8 @@ export function parseGitBlamePorcelain(stdout: string, line: number): BlameInfo 
 
   for (const raw of lines.slice(1)) {
     if (raw.startsWith("author ")) author = raw.slice(7).trim();
-    else if (raw.startsWith("author-mail ")) authorMail = raw.slice(12).trim().replace(/^<|>$/g, "");
+    else if (raw.startsWith("author-mail "))
+      authorMail = raw.slice(12).trim().replace(/^<|>$/g, "");
     else if (raw.startsWith("author-time ")) authorTime = Number(raw.slice(12).trim()) || 0;
     else if (raw.startsWith("summary ")) summary = raw.slice(8).trim();
   }
@@ -250,11 +251,34 @@ const SAFE_GIT_PREFIX = [
   "core.fsmonitor=false",
 ];
 
+const SAFE_GIT_RANGE = /^[A-Za-z0-9._/~^:@{}-]{1,256}$/;
+const SAFE_STASH_REF = /^stash@\{\d+\}$/;
+
+/** Returns true only for safe Git ref/range strings (no options or whitespace). */
+export function isSafeGitRange(range: string): boolean {
+  return SAFE_GIT_RANGE.test(range) && !range.startsWith("-");
+}
+
+/** Returns true only for canonical `stash@{N}` references. */
+export function isSafeStashRef(ref: string): boolean {
+  return SAFE_STASH_REF.test(ref);
+}
+
+/** Truncates text to at most `maxBytes` UTF-8 bytes without splitting characters or surrogate pairs. */
+export function truncateUtf8(text: string, maxBytes: number): { text: string; truncated: boolean } {
+  if (maxBytes <= 0) return { text: "", truncated: text.length > 0 };
+  if (text.length * 3 <= maxBytes) return { text, truncated: false };
+  const buffer = new Uint8Array(maxBytes);
+  const { read } = new TextEncoder().encodeInto(text, buffer);
+  if (read >= text.length) return { text, truncated: false };
+  return { text: text.slice(0, read), truncated: true };
+}
+
 const inFlight = new Map<string, Promise<string>>();
 
 /** Runs a read-only Git query with GitInsight's lock-free env, output cap, and in-flight dedup. */
 async function runGit(root: string, args: string[], maxBytes = 65_536): Promise<string> {
-  const key = `${root}\0${args.join("\0")}`;
+  const key = `${root}\0${maxBytes}\0${args.join("\0")}`;
   const existing = inFlight.get(key);
   if (existing) return existing;
 
@@ -268,10 +292,11 @@ async function runGit(root: string, args: string[], maxBytes = 65_536): Promise<
     if (out.code !== 0) {
       throw new Error(out.stderr.trim() || `git ${args[0]} failed`);
     }
-    if (out.stdout.length > maxBytes) {
-      return `${out.stdout.slice(0, maxBytes)}\n\n… (output truncated at ${Math.round(maxBytes / 1024)} KiB)`;
+    const capped = truncateUtf8(out.stdout, maxBytes);
+    if (capped.truncated) {
+      return `${capped.text}\n\n… (output truncated at ${Math.round(maxBytes / 1024)} KiB)`;
     }
-    return out.stdout;
+    return capped.text;
   })().finally(() => {
     inFlight.delete(key);
   });
@@ -327,9 +352,7 @@ export function activateGitLensAddon() {
           inform(`Line ${line}: Uncommitted changes`);
           return;
         }
-        const date = info.authorTime
-          ? new Date(info.authorTime * 1000).toLocaleDateString()
-          : "";
+        const date = info.authorTime ? new Date(info.authorTime * 1000).toLocaleDateString() : "";
         inform(
           `Line ${line}: ${info.author}${date ? ` (${date})` : ""} · ${info.shortCommit} — ${info.summary}`,
         );
@@ -376,12 +399,7 @@ export function activateGitLensAddon() {
       const root = projectRoot();
       if (!root) return;
       try {
-        const graph = await runGit(root, [
-          "log",
-          "--graph",
-          "-80",
-          "--format=%h %d %s (%an)",
-        ]);
+        const graph = await runGit(root, ["log", "--graph", "-80", "--format=%h %d %s (%an)"]);
         if (!graph.trim()) {
           inform("No commits found in this repository.");
           return;
@@ -516,22 +534,28 @@ export function activateGitLensAddon() {
         placeholder: "main..HEAD",
         action: "Compare",
       });
-      if (!range?.trim()) return;
+      const trimmed = range?.trim();
+      if (!trimmed) return;
+      if (!isSafeGitRange(trimmed)) {
+        notify("Invalid Git range: must not start with '-' or contain unsafe characters.");
+        return;
+      }
       try {
         const stdout = await runGit(root, [
           "log",
           "-n",
           "50",
           "--format=%H%x1f%h%x1f%an%x1f%cs%x1f%s",
-          range.trim(),
+          trimmed,
+          "--",
         ]);
         const commits = parseGitLog(stdout);
         if (commits.length === 0) {
-          inform(`No commits in range ${range.trim()}.`);
+          inform(`No commits in range ${trimmed}.`);
           return;
         }
         pick(
-          `Commits in ${range.trim()}`,
+          `Commits in ${trimmed}`,
           commits.map((c) => ({
             label: `${c.shortHash} ${c.subject}`,
             detail: `${c.author} · ${c.date}`,
@@ -564,6 +588,10 @@ export function activateGitLensAddon() {
             label: s.ref,
             detail: s.message,
             run: async () => {
+              if (!isSafeStashRef(s.ref)) {
+                notify(`Refusing unsafe stash reference: ${s.ref}`);
+                return;
+              }
               try {
                 await runGit(root, ["stash", "apply", s.ref]);
                 inform(`Applied ${s.ref}.`);
