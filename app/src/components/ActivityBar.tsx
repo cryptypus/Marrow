@@ -25,6 +25,8 @@ import { useLive } from "../live/store";
 import { useShell } from "../stores/shell";
 import { testCounts, useTesting } from "../testing/store";
 import { Hint } from "./Hint";
+import { Menu } from "./Menu";
+import { partMenu } from "./parts";
 
 export const VIEW_INFO: Record<ViewId, { title: string; icon: LucideIcon; command: string }> = {
   explorer: { title: "Explorer", icon: Files, command: "workbench.view.explorer" },
@@ -70,12 +72,13 @@ export function ActivityBar() {
     .join(" ");
   const profileName = profile.displayName || profile.username;
   return (
-    <nav
-      aria-label="Views"
-      data-region="activity"
-      data-part="activity"
-      className="flex w-12 flex-none flex-col items-center gap-0.5 py-1"
-    >
+    <Menu entries={(target) => partMenu(target)}>
+      <nav
+        aria-label="Views"
+        data-region="activity"
+        data-part="activity"
+        className="flex w-12 flex-none flex-col items-center gap-0.5 py-1"
+      >
       {VIEWS.filter((view) => view !== "agents" || hasAgents).map((view) => {
         const active = sidebar.visible && sidebar.view === view;
         const { title, icon: Icon, command } = VIEW_INFO[view];
@@ -173,6 +176,7 @@ export function ActivityBar() {
           <Settings size={22} strokeWidth={1.5} />
         </button>
       </Hint>
-    </nav>
+      </nav>
+    </Menu>
   );
 }

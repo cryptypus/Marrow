@@ -37,26 +37,28 @@ import { Confirmation } from "./Notifications";
 export function StatusBar() {
   const pending = useShortcuts((state) => state.pending);
   return (
-    <footer
-      data-region="status"
-      data-part="status"
-      className="row-start-3 flex h-6 items-center px-1.5 text-xs text-secondary tabular-nums"
-    >
-      <Repository />
-      <ProblemCount />
-      <LiveStatus />
-      <CompilerStatus />
-      {pending && (
-        <span className="px-1.5">
-          {keysLabel(pending, isMac())} was pressed. Waiting for the second key.
-        </span>
-      )}
-      <span className="flex-1" />
-      <PluginButtons place="statusBar" />
-      <Confirmation />
-      <ViewerStatus />
-      <CodeStatus />
-    </footer>
+    <Menu entries={(target) => partMenu(target)}>
+      <footer
+        data-region="status"
+        data-part="status"
+        className="row-start-3 flex h-6 items-center px-1.5 text-xs text-secondary tabular-nums"
+      >
+        <Repository />
+        <ProblemCount />
+        <LiveStatus />
+        <CompilerStatus />
+        {pending && (
+          <span className="px-1.5">
+            {keysLabel(pending, isMac())} was pressed. Waiting for the second key.
+          </span>
+        )}
+        <span className="flex-1" />
+        <PluginButtons place="statusBar" />
+        <Confirmation />
+        <ViewerStatus />
+        <CodeStatus />
+      </footer>
+    </Menu>
   );
 }
 
