@@ -298,6 +298,7 @@ async fn open_window(
     folder: Option<PathBuf>,
     here: bool,
 ) -> Result<()> {
+    let folder = folder.as_deref().map(windows::tidy);
     if here {
         windows.show(window.label(), folder);
         return Ok(());

@@ -73,7 +73,6 @@ export async function launchAs(
   const joined = join(data, "joined");
   mkdirSync(joined, { recursive: true });
   const settings = { "live.folder": joined, "marrow.languageServers": {}, ...more };
-  writeFileSync(join(data, "settings.json"), JSON.stringify(settings), { flag: "a" });
   writeFileSync(join(data, "settings.json"), JSON.stringify(settings));
   const app = await launch([...words, "--fake-tailnet", net.file, me.ip], data);
   return Object.assign(app, { me, joined });

@@ -322,7 +322,7 @@ export function watchDocuments() {
 }
 
 /** Opens a folder in this window or a new one. */
-export async function openFolder(path?: string, newWindow = projectRoot() !== null) {
+export async function openFolder(path?: string, newWindow?: boolean) {
   let chosen = path;
   if (chosen === undefined) {
     const answer = await openDialog({ directory: true, title: "Open Folder" });
@@ -331,7 +331,7 @@ export async function openFolder(path?: string, newWindow = projectRoot() !== nu
   }
   const stat = await host.stat(chosen);
   if ((stat.type & 2) === 0) throw new Error(`${baseName(chosen)} is not a folder.`);
-  await switchWindow(chosen, newWindow);
+  await switchWindow(chosen, newWindow ?? projectRoot() !== null);
 }
 
 export async function closeFolder() {

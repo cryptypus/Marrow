@@ -285,7 +285,7 @@ pub fn open_from_arguments(app: &AppHandle, arguments: &Arguments) -> tauri::Res
 }
 
 /// Removes `.` and `..`, so the same folder is always remembered under the same name.
-fn tidy(folder: &std::path::Path) -> PathBuf {
+pub fn tidy(folder: &std::path::Path) -> PathBuf {
     folder
         .components()
         .collect::<PathBuf>()

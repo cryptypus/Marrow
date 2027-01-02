@@ -45,6 +45,8 @@ struct Shop {
     workshop: Arc<Workshop>,
     /// Windows with this project where AI is on.
     windows: Vec<String>,
+    /// Event channels by window label so multiple windows do not overwrite each other.
+    sinks: Arc<Mutex<HashMap<String, Channel<Event>>>>,
 }
 
 type Shops = HashMap<PathBuf, Shop>;
@@ -94,6 +96,7 @@ impl Agents {
             Shop {
                 workshop: Workshop::open(root, &dir),
                 windows: Vec::new(),
+                sinks: Arc::default(),
             }
         })
     }
@@ -123,15 +126,26 @@ impl Agents {
         if was_elsewhere {
             self.left(window);
         }
-        let workshop = {
+        let (workshop, sinks, install) = {
             let mut shops = lock(&self.shops);
             let shop = self.enter(&mut shops, root);
             if !shop.windows.iter().any(|known| known == window) {
                 shop.windows.push(window.to_owned());
             }
-            Arc::clone(&shop.workshop)
+            let mut sinks = lock(&shop.sinks);
+            let install = sinks.is_empty();
+            sinks.insert(window.to_owned(), events);
+            drop(sinks);
+            (Arc::clone(&shop.workshop), Arc::clone(&shop.sinks), install)
         };
-        workshop.show_in(Some(Arc::new(move |event| drop(events.send(event)))));
+        if install {
+            workshop.show_in(Some(Arc::new(move |event| {
+                let channels: Vec<Channel<Event>> = lock(&sinks).values().cloned().collect();
+                for channel in channels {
+                    drop(channel.send(event.clone()));
+                }
+            })));
+        }
         let mut door = lock(&self.door);
         if door.is_none() {
             let shops = Arc::clone(&self.shops);
@@ -157,17 +171,20 @@ impl Agents {
             shops.retain(|_, shop| {
                 let had = shop.windows.len();
                 shop.windows.retain(|known| known != window);
+                lock(&shop.sinks).remove(window);
                 let is_left = had > 0 && shop.windows.is_empty();
                 if is_left {
-                    ended.push(Arc::clone(&shop.workshop));
+                    ended.push((Arc::clone(&shop.workshop), Arc::clone(&shop.sinks)));
                 }
                 // The others in a live project go on with its board.
                 !is_left || shop.workshop.is_live()
             });
             shops.values().all(|shop| shop.windows.is_empty())
         };
-        for workshop in ended {
-            workshop.show_in(None);
+        for (workshop, sinks) in ended {
+            if lock(&sinks).is_empty() {
+                workshop.show_in(None);
+            }
             workshop.stop_index();
             workshop.stop_all();
             if !workshop.is_live() {

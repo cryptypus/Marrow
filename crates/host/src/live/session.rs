@@ -387,6 +387,7 @@ pub struct Session {
     waiting: Mutex<Option<TcpStream>>,
     watch: Mutex<Option<Watch>>,
     numbers: AtomicU64,
+    join_gen: AtomicU64,
     is_over: AtomicBool,
     /// Ends without saving, in tests.
     #[cfg(test)]
@@ -518,6 +519,7 @@ impl Session {
             waiting: Mutex::default(),
             watch: Mutex::default(),
             numbers: AtomicU64::new(1),
+            join_gen: AtomicU64::new(0),
             is_over: AtomicBool::new(false),
             #[cfg(test)]
             crashes: AtomicBool::new(false),
@@ -2124,26 +2126,45 @@ impl Session {
     }
 
     fn keep_joined(self: &Arc<Self>) {
+        let mine = self.join_gen.fetch_add(1, Ordering::Relaxed) + 1;
         let session = Arc::clone(self);
         thread::spawn(move || {
             let mut wait = Duration::from_millis(250);
-            while !session.is_over() && !session.is_host() {
+            while !session.is_over()
+                && !session.is_host()
+                && session.join_gen.load(Ordering::Relaxed) == mine
+            {
                 match session.join() {
                     Ok(()) => {
                         wait = Duration::from_millis(250);
-                        // Until the connection ends.
-                        session.wait_for_poke(None, |session| lock(&session.room).peers.is_empty());
+                        // Until the connection ends or another host/loop takes over.
+                        session.wait_for_poke(None, |session| {
+                            session.is_host()
+                                || session.join_gen.load(Ordering::Relaxed) != mine
+                                || lock(&session.room).peers.is_empty()
+                        });
                     }
                     Err(Failed::ForGood(why)) => {
-                        session.end(&why);
+                        if !session.is_host() && session.join_gen.load(Ordering::Relaxed) == mine {
+                            session.end(&why);
+                        }
                         return;
                     }
-                    Err(Failed::Now(why)) => session.join_failed(why),
+                    Err(Failed::Now(why)) => {
+                        if !session.is_host() && session.join_gen.load(Ordering::Relaxed) == mine {
+                            session.join_failed(why);
+                        }
+                    }
                 }
-                if session.is_over() || session.is_host() {
+                if session.is_over()
+                    || session.is_host()
+                    || session.join_gen.load(Ordering::Relaxed) != mine
+                {
                     return;
                 }
-                session.wait_for_poke(Some(wait), |_| false);
+                session.wait_for_poke(Some(wait), |session| {
+                    session.is_host() || session.join_gen.load(Ordering::Relaxed) != mine
+                });
                 wait = (wait * 2).min(Duration::from_secs(8));
             }
         });
@@ -2179,6 +2200,12 @@ impl Session {
         self.poke.1.notify_all();
     }
 
+    fn stop_waiting(&self) {
+        if let Some(stream) = lock(&self.waiting).take() {
+            stream.shutdown(std::net::Shutdown::Both).ok();
+        }
+    }
+
     fn join(self: &Arc<Self>) -> std::result::Result<(), Failed> {
         let live = self
             .live
@@ -2200,6 +2227,12 @@ impl Session {
             return Err(Failed::Now("Someone else is at that address".to_owned()));
         }
         let mut stream = live.connect(mine, address)?;
+        {
+            let room = lock(&self.room);
+            if self.is_over() || room.is_host || room.host_at.as_ref() != Some(&host_at) {
+                return Ok(());
+            }
+        }
         *lock(&self.waiting) = stream.try_clone().ok();
         net::write(
             &mut stream,
@@ -2237,7 +2270,9 @@ impl Session {
             .find(|person| person.is_host)
             .cloned()
             .ok_or_else(|| Failed::Now("The host is not inside".to_owned()))?;
-        self.joined(*welcome, &host, &who, stream, address)?;
+        if !self.joined(*welcome, &host, &host_at, &who, stream, address)? {
+            return Ok(());
+        }
         // The second connection. Without it, everything goes over the first.
         let key = lock(&self.room).peers.get(&host.id).map(|peer| peer.key);
         if let Some(key) = key
@@ -2259,10 +2294,21 @@ impl Session {
         self: &Arc<Self>,
         welcome: Welcome,
         host: &Person,
+        host_at: &HostAt,
         who: &PeerIdentity,
         stream: TcpStream,
         address: SocketAddr,
-    ) -> Result<()> {
+    ) -> Result<bool> {
+        {
+            let room = lock(&self.room);
+            if self.is_over()
+                || room.is_host
+                || room.host_at.as_ref() != Some(host_at)
+                || welcome.about.epoch < room.about.epoch
+            {
+                return Ok(false);
+            }
+        }
         let name: Arc<str> = who.display_name.as_str().into();
         {
             let mut project = self.project.now();
@@ -2284,6 +2330,13 @@ impl Session {
             }
             self.spread(&mut project);
             let mut room = lock(&self.room);
+            if self.is_over()
+                || room.is_host
+                || room.host_at.as_ref() != Some(host_at)
+                || welcome.about.epoch < room.about.epoch
+            {
+                return Ok(false);
+            }
             let number = self.numbers.fetch_add(1, Ordering::Relaxed);
             let link = self.start(stream, host.id, number)?;
 
@@ -2331,7 +2384,7 @@ impl Session {
             id: self.id.clone(),
         });
         self.changed();
-        Ok(())
+        Ok(true)
     }
 
     fn apply_role(&self) {
@@ -2458,6 +2511,7 @@ impl Session {
             }
         }
         self.remember(true);
+        self.stop_waiting();
         self.wake_connecting();
         self.rescan();
         self.changed();
@@ -2570,6 +2624,7 @@ impl Session {
             }
         }
         self.remember(true);
+        self.stop_waiting();
         self.wake_connecting();
         self.changed();
     }
@@ -3198,9 +3253,7 @@ impl Session {
         self.wake.notify_all();
         self.wake_connecting();
         *lock(&self.watch) = None;
-        if let Some(stream) = lock(&self.waiting).take() {
-            stream.shutdown(std::net::Shutdown::Both).ok();
-        }
+        self.stop_waiting();
         let mut room = lock(&self.room);
         for asking in std::mem::take(&mut room.requests) {
             asking.answer.send(None).ok();

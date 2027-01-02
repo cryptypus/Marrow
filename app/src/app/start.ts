@@ -304,8 +304,20 @@ async function watchDisk(gitReady: Promise<void>) {
   });
 }
 
-/** Keeps unsaved text for the next start, so closing never has to ask. */
+let leaving = false;
+
 async function mayLeave(): Promise<boolean> {
+  // Only one caller can act on the answer, even if close and folder switch overlap.
+  if (leaving) return false;
+  leaving = true;
+  try {
+    return await prepareToLeave();
+  } finally {
+    leaving = false;
+  }
+}
+
+async function prepareToLeave(): Promise<boolean> {
   const isSafe = await flushBackups();
   if (!isSafe) {
     const message = "Unsaved text could not be backed up. Closing now loses it.";
