@@ -30,6 +30,7 @@ import {
   splitIntoTab,
   tabContaining,
   type RemoteTerminalInfo,
+  type SavedTerminalLayout,
   type TerminalInfo,
   type TerminalLayoutState,
   type TerminalTab,
@@ -605,6 +606,70 @@ export function newTerminal(options: NewTerminal = {}): number | undefined {
   if (!info) return undefined;
   useTerminals.setState((state) => ({ ...state, ...addTerminalTab(state, info) }));
   return info.id;
+}
+
+/** Reopens saved terminal tabs and split panes as fresh shells in their previous directories. */
+export function restoreTerminalLayout(saved: SavedTerminalLayout | undefined): number {
+  if (!saved || useTerminals.getState().tabs.length > 0) return 0;
+  const byKey = new Map(saved.entries.map((entry) => [entry.key, entry]));
+  const created = new Map<number, TerminalInfo>();
+  const all: Record<number, TerminalInfo> = {};
+
+  for (const tab of saved.tabs) {
+    for (const key of tab.panes) {
+      const entry = byKey.get(key);
+      if (!entry || created.has(key)) continue;
+      const shell = entry.shell ?? entry.name;
+      const info = launchTerminal({
+        ...(shell !== undefined ? { shell } : {}),
+        ...(entry.cwd !== undefined ? { cwd: entry.cwd } : {}),
+      });
+      if (!info) continue;
+      created.set(key, info);
+      all[info.id] = info;
+    }
+  }
+
+  for (const [key, info] of created) {
+    const parentKey = byKey.get(key)?.parentKey;
+    const parent = parentKey !== undefined ? created.get(parentKey) : undefined;
+    if (parent) all[info.id] = { ...info, parentId: parent.id };
+  }
+
+  const tabs: TerminalTab[] = [];
+  let active: number | undefined;
+  for (let i = 0; i < saved.tabs.length; i++) {
+    const tab = saved.tabs[i]!;
+    const panes: number[] = [];
+    const sizes: number[] = [];
+    tab.panes.forEach((key, index) => {
+      const info = created.get(key);
+      if (!info) return;
+      panes.push(info.id);
+      sizes.push(tab.sizes[index] ?? 1);
+    });
+    if (panes.length === 0) continue;
+    const sum = sizes.reduce((total, value) => total + value, 0);
+    const tabId = panes[0]!;
+    tabs.push({
+      id: tabId,
+      panes,
+      sizes: sum > 0 ? sizes.map((value) => value / sum) : panes.map(() => 1 / panes.length),
+    });
+    if (i === saved.activeTab) active = tabId;
+  }
+
+  if (tabs.length === 0) return 0;
+  const activeTab = active ?? tabs[0]!.id;
+  const restoredPane =
+    saved.activePane !== undefined ? created.get(saved.activePane)?.id : undefined;
+  useTerminals.setState({
+    all,
+    tabs,
+    active: activeTab,
+    pane: restoredPane ?? tabs.find((tab) => tab.id === activeTab)?.panes[0],
+  });
+  return created.size;
 }
 
 /** Another shell side-by-side in the active view (2, 3, ... at the same time). */

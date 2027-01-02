@@ -38,10 +38,19 @@ import { openFile, setBeforeLeaving, watchDocuments } from "../stores/files";
 import { notify, run } from "../stores/notifications";
 import { ask } from "../stores/overlay";
 import { useProject } from "../stores/project";
-import { flushSession, startSession, useSession } from "../stores/session";
+import { loadTimeline } from "../sessions/timeline";
+import {
+  connectTerminalLayout,
+  flushSession,
+  restorePendingTerminals,
+  scheduleSave,
+  startSession,
+  useSession,
+} from "../stores/session";
 import { loadSettings, setting, settingsChanged, useSettings } from "../stores/settings";
 import { expand, loadTree, treeChanged } from "../stores/tree";
-import { restyleTerminals } from "../terminals/terminals";
+import { restoreTerminalLayout, restyleTerminals, useTerminals } from "../terminals/terminals";
+import { serializeTerminalLayout } from "../terminals/tree";
 import { startUpdateChecks } from "../updates/store";
 import { activePatterns } from "../utils/globs";
 import { baseName, isInside, join, parentOf, pathKey, setPlatform } from "../utils/paths";
@@ -112,9 +121,25 @@ export async function start() {
       run(syncLocalModel);
   });
 
+  connectTerminalLayout({
+    save: () =>
+      setting("terminal.integrated.enablePersistentSessions")
+        ? serializeTerminalLayout(useTerminals.getState())
+        : undefined,
+    restore: (saved) => {
+      if (setting("terminal.integrated.enablePersistentSessions")) restoreTerminalLayout(saved);
+    },
+  });
   // The terminal panel may be open from last time and needs a shell at once.
   const [shells] = await Promise.all([host.shells(), startSession(), watchDisk(refreshGit())]);
   useProject.setState({ shells });
+  restorePendingTerminals();
+  useTerminals.subscribe((state, before) => {
+    if (state.tabs !== before.tabs || state.active !== before.active || state.pane !== before.pane) {
+      scheduleSave();
+    }
+  });
+  loadTimeline(root);
   openTargets(boot.files);
   // Files named on the command line, while their folder is already open here.
   void getCurrentWindow().listen<Target[]>("open-files", ({ payload }) => openTargets(payload));

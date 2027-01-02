@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   checkDatabaseQuery,
   displayEnvValue,
+  formatEnvValue,
   parseEnvFile,
+  removeEnvEntry,
+  upsertEnvEntry,
 } from "../../src/environment/projectEnv";
 import { parseWorktreeList } from "../../src/environment/worktrees";
 
@@ -76,5 +79,25 @@ AUTH_TOKEN=tok_123
 
     // Explicit readWrite permission permits mutations
     expect(checkDatabaseQuery("DELETE FROM users WHERE id = 1", "readWrite").allowed).toBe(true);
+  });
+
+  it("updates, quotes, appends, and removes .env entries while preserving comments", () => {
+    const initial = "# app settings\nPORT=3000\nexport API_KEY=\"old\"\n";
+    expect(formatEnvValue("plain")).toBe("plain");
+    expect(formatEnvValue("hello world")).toBe('"hello world"');
+    expect(formatEnvValue('a"b')).toBe('"a\\"b"');
+
+    const updated = upsertEnvEntry(initial, "API_KEY", "new #secret");
+    expect(updated).toBe('# app settings\nPORT=3000\nexport API_KEY="new #secret"\n');
+
+    const appended = upsertEnvEntry(updated, "APP_NAME", "Marrow IDE");
+    expect(appended).toBe(
+      '# app settings\nPORT=3000\nexport API_KEY="new #secret"\nAPP_NAME="Marrow IDE"\n',
+    );
+
+    expect(removeEnvEntry(appended, "API_KEY")).toBe(
+      '# app settings\nPORT=3000\nAPP_NAME="Marrow IDE"\n',
+    );
+    expect(() => upsertEnvEntry(initial, "bad-key", "x")).toThrow(/Invalid environment variable/);
   });
 });

@@ -5,9 +5,11 @@ import {
   addTerminalTab,
   buildTerminalTree,
   moveTerminalIntoView,
+  parseSavedTerminalLayout,
   removeTerminalFromLayout,
   reparentTerminal,
   separateTerminalFromView,
+  serializeTerminalLayout,
   splitIntoTab,
   type TerminalInfo,
   type TerminalLayoutState,
@@ -95,5 +97,65 @@ describe("terminal layout and tree", () => {
     state = addSubTerminalToLayout(state, info(2), 1, false);
     const unchanged = reparentTerminal(state, 1, 2);
     expect(unchanged.all[1]?.parentId).toBeUndefined();
+  });
+
+  it("serializes and parses restorable local shell tabs and splits", () => {
+    const shell = (id: number, name: string, shellPath: string, cwd: string, parentId?: number): TerminalInfo => ({
+      ...info(id, name, parentId),
+      shellPath,
+      cwd,
+    });
+    let state = addTerminalTab(empty(), shell(1, "PowerShell", "C:/pwsh.exe", "C:/repo"));
+    state = splitIntoTab(state, shell(2, "Bash", "C:/bash.exe", "C:/repo/app", 1));
+    state = {
+      ...state,
+      tabs: state.tabs.map((tab) => ({ ...tab, sizes: [0.3, 0.7] })),
+    };
+    state = addTerminalTab(state, {
+      id: 3,
+      name: "Remote",
+      title: "",
+      ended: undefined,
+      remote: { project: "p", id: "r1", owner: 1 },
+    });
+    state = addTerminalTab(state, info(4, "Debug Adapter"));
+    state = { ...state, active: 1, pane: 2 };
+
+    const saved = serializeTerminalLayout(state);
+    expect(saved).toEqual({
+      tabs: [{ panes: [1, 2], sizes: [0.3, 0.7] }],
+      activeTab: 0,
+      activePane: 2,
+      entries: [
+        { key: 1, shell: "C:/pwsh.exe", name: "PowerShell", cwd: "C:/repo" },
+        { key: 2, shell: "C:/bash.exe", name: "Bash", cwd: "C:/repo/app", parentKey: 1 },
+      ],
+    });
+    expect(parseSavedTerminalLayout(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  });
+
+  it("rejects damaged data, normalizes bad sizes, and breaks parent cycles", () => {
+    expect(parseSavedTerminalLayout(null)).toBeUndefined();
+    expect(parseSavedTerminalLayout({ tabs: [], entries: [] })).toBeUndefined();
+
+    const parsed = parseSavedTerminalLayout({
+      tabs: [{ panes: [1, 2, 2, 99], sizes: [0, -1, 5, 5] }],
+      activeTab: 99,
+      activePane: 42,
+      entries: [
+        { key: 1, shell: "/bin/zsh", cwd: "/a", parentKey: 2 },
+        { key: 2, shell: "/bin/bash", cwd: "/b", parentKey: 1 },
+        { key: 1, shell: "/bin/dup" },
+      ],
+    });
+    expect(parsed).toEqual({
+      tabs: [{ panes: [1, 2], sizes: [0.5, 0.5] }],
+      activeTab: 0,
+      activePane: 1,
+      entries: [
+        { key: 1, shell: "/bin/zsh", cwd: "/a", parentKey: undefined },
+        { key: 2, shell: "/bin/bash", cwd: "/b", parentKey: undefined },
+      ],
+    });
   });
 });

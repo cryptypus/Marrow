@@ -3,11 +3,30 @@ import { describe, expect, it } from "vitest";
 import { exportProfile, importProfile } from "../../src/sessions/profiles";
 import {
   clearTimeline,
+  detachTimelineStorage,
+  loadTimeline,
+  parseTimeline,
   recordTimelineEvent,
   searchTimeline,
+  serializeTimeline,
   setTimelineRetention,
+  type TimelineStorage,
   useTimeline,
 } from "../../src/sessions/timeline";
+
+function memoryStorage(): TimelineStorage & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (key) => data.get(key) ?? null,
+    setItem: (key, value) => {
+      data.set(key, value);
+    },
+    removeItem: (key) => {
+      data.delete(key);
+    },
+  };
+}
 
 describe("Validated profile import and export", () => {
   it("exports portable settings and excludes machine-wide settings and secrets", () => {
@@ -102,5 +121,54 @@ describe("Searchable session timeline with retention", () => {
 
     const testsOnly = searchTimeline(events, "", "test");
     expect(testsOnly.every((e) => e.kind === "test")).toBe(true);
+  });
+
+  it("persists events per project across reloads and recovers from damaged data", () => {
+    const storage = memoryStorage();
+    detachTimelineStorage();
+
+    loadTimeline("/repo-a", storage);
+    recordTimelineEvent({ kind: "git", title: "Committed fix", author: "Arpit", path: "a.ts" });
+    setTimelineRetention(25);
+
+    loadTimeline("/repo-b", storage);
+    expect(useTimeline.getState().events).toHaveLength(0);
+    recordTimelineEvent({ kind: "test", title: "Suite passed" });
+
+    loadTimeline("/repo-a", storage);
+    const restored = useTimeline.getState();
+    expect(restored.retentionMax).toBe(25);
+    expect(restored.events).toHaveLength(1);
+    expect(restored.events[0]?.title).toBe("Committed fix");
+
+    const next = recordTimelineEvent({ kind: "command", title: "Built app" });
+    expect(next.id).toBeGreaterThan(restored.events[0]!.id);
+
+    const exported = parseTimeline(serializeTimeline(useTimeline.getState().events, 25));
+    expect(exported.events).toHaveLength(2);
+    expect(exported.retentionMax).toBe(25);
+
+    clearTimeline();
+    loadTimeline("/repo-a", storage);
+    expect(useTimeline.getState().events).toHaveLength(0);
+
+    expect(parseTimeline("{not-json")).toEqual({ events: [], retentionMax: 500 });
+    expect(
+      parseTimeline(
+        JSON.stringify({
+          schemaVersion: 1,
+          retentionMax: 3,
+          events: [
+            { id: 1, timestamp: 100, kind: "bogus", title: "skip" },
+            { id: 2, timestamp: 200, kind: "agent", title: "keep" },
+          ],
+        }),
+      ),
+    ).toEqual({
+      retentionMax: 10,
+      events: [{ id: 2, timestamp: 200, kind: "agent", title: "keep" }],
+    });
+
+    detachTimelineStorage();
   });
 });

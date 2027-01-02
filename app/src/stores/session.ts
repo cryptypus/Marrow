@@ -8,6 +8,7 @@ import { loadViewStates, rememberViewState, savedViewStates } from "../editors/v
 import { host } from "../host/bridge";
 import { activate, allTabs, editorId, groupOrder, openEditor } from "../layout/editors";
 import { parseLayout, VERSION } from "../layout/saved";
+import { parseSavedTerminalLayout, type SavedTerminalLayout } from "../terminals/tree";
 import { isInside, join, samePath } from "../utils/paths";
 import { useEditors } from "./editors";
 import { projectRoot, stateFolder, useProject } from "./project";
@@ -57,6 +58,26 @@ const texts = (value: unknown): string[] =>
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let writing: Promise<unknown> = Promise.resolve();
+let terminalLayoutHooks:
+  | {
+      save: () => SavedTerminalLayout | undefined;
+      restore: (saved: SavedTerminalLayout | undefined) => void;
+    }
+  | undefined;
+
+let pendingTerminals: SavedTerminalLayout | undefined;
+
+/** Connects terminal layout persistence without pulling xterm into this module. */
+export function connectTerminalLayout(hooks: NonNullable<typeof terminalLayoutHooks>) {
+  terminalLayoutHooks = hooks;
+}
+
+/** Reopens saved terminals once shells have been detected. */
+export function restorePendingTerminals() {
+  const saved = pendingTerminals;
+  pendingTerminals = undefined;
+  terminalLayoutHooks?.restore(saved);
+}
 
 export function flushSession(): Promise<unknown> {
   clearTimeout(timer);
@@ -67,6 +88,7 @@ export function flushSession(): Promise<unknown> {
     const active = layout.groups[group]?.active;
     if (editor && active) rememberViewState(group, active, editor.saveViewState());
   }
+  const terminals = terminalLayoutHooks?.save();
   const state = {
     version: VERSION,
     editors: layout,
@@ -74,6 +96,7 @@ export function flushSession(): Promise<unknown> {
     views: savedViewStates(),
     expanded: useSession.getState().expanded,
     chatRead: useSession.getState().chatRead,
+    ...(terminals ? { terminals } : {}),
   };
   const bytes = new TextEncoder().encode(JSON.stringify(state));
   // A layout that cannot be saved is not worth bothering anyone about.
@@ -104,6 +127,7 @@ export async function startSession() {
     useShell.getState().load(layout.shell);
     useEditors.getState().load(layout.editors);
   }
+  pendingTerminals = parseSavedTerminalLayout(saved["terminals"]);
   await restoreUnsaved();
 
   const saveOnChange = (state: object, before: object) => {

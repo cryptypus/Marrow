@@ -434,3 +434,178 @@ export function buildTerminalTree(
 
   return rows;
 }
+
+export interface SavedTerminalPane {
+  key: number;
+  shell?: string | undefined;
+  name?: string | undefined;
+  cwd?: string | undefined;
+  parentKey?: number | undefined;
+}
+
+export interface SavedTerminalTab {
+  panes: number[];
+  sizes: number[];
+}
+
+export interface SavedTerminalLayout {
+  tabs: SavedTerminalTab[];
+  activeTab: number;
+  activePane: number | undefined;
+  entries: SavedTerminalPane[];
+}
+
+function normalizeSizes(raw: unknown, count: number): number[] {
+  if (count <= 0) return [];
+  if (
+    !Array.isArray(raw) ||
+    raw.length !== count ||
+    !raw.every((n) => typeof n === "number" && Number.isFinite(n) && n > 0)
+  ) {
+    return equalSizes(count);
+  }
+  const sum = (raw as number[]).reduce((total, n) => total + n, 0);
+  return sum > 0 ? (raw as number[]).map((n) => n / sum) : equalSizes(count);
+}
+
+/** Captures restorable local shell tabs, split panes, sizes, and parent links. */
+export function serializeTerminalLayout(
+  state: TerminalLayoutState,
+): SavedTerminalLayout | undefined {
+  const restorable = new Set<number>();
+  for (const [rawId, info] of Object.entries(state.all)) {
+    const id = Number(rawId);
+    // Skip remote terminals and non-shell terminals (such as debug adapters).
+    if (info.remote === undefined && info.shellPath !== undefined) restorable.add(id);
+  }
+  const tabs: SavedTerminalTab[] = [];
+  const used = new Set<number>();
+  let activeTab = 0;
+
+  for (const tab of state.tabs) {
+    const indices: number[] = [];
+    tab.panes.forEach((id, index) => {
+      if (restorable.has(id) && !used.has(id)) {
+        indices.push(index);
+        used.add(id);
+      }
+    });
+    if (indices.length === 0) continue;
+    if (tab.id === state.active) activeTab = tabs.length;
+    const panes = indices.map((i) => tab.panes[i]!);
+    const sizes = normalizeSizes(
+      indices.map((i) => tab.sizes[i] ?? 0),
+      panes.length,
+    );
+    tabs.push({ panes, sizes });
+  }
+
+  if (tabs.length === 0) return undefined;
+
+  const entries: SavedTerminalPane[] = [];
+  for (const id of used) {
+    const info = state.all[id];
+    if (!info) continue;
+    entries.push({
+      key: id,
+      ...(info.shellPath !== undefined ? { shell: info.shellPath } : {}),
+      ...(info.name !== "" ? { name: info.name } : {}),
+      ...(info.cwd !== undefined ? { cwd: info.cwd } : {}),
+      ...(info.parentId !== undefined && used.has(info.parentId) && info.parentId !== id
+        ? { parentKey: info.parentId }
+        : {}),
+    });
+  }
+
+  const activePane =
+    state.pane !== undefined && used.has(state.pane) ? state.pane : tabs[activeTab]?.panes[0];
+  return { tabs, activeTab, activePane, entries };
+}
+
+function breaksParentCycles(entries: SavedTerminalPane[]): SavedTerminalPane[] {
+  const byKey = new Map(entries.map((entry) => [entry.key, entry]));
+  return entries.map((entry) => {
+    let cursor = entry.parentKey;
+    const seen = new Set<number>([entry.key]);
+    while (cursor !== undefined) {
+      if (!byKey.has(cursor) || seen.has(cursor)) {
+        return { ...entry, parentKey: undefined };
+      }
+      seen.add(cursor);
+      cursor = byKey.get(cursor)?.parentKey;
+    }
+    return entry;
+  });
+}
+
+/** Validates persisted terminal layout JSON; returns undefined when missing or invalid. */
+export function parseSavedTerminalLayout(value: unknown): SavedTerminalLayout | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const raw = value as Record<string, unknown>;
+  if (!Array.isArray(raw["entries"]) || !Array.isArray(raw["tabs"])) return undefined;
+
+  const entries: SavedTerminalPane[] = [];
+  const known = new Set<number>();
+  for (const item of raw["entries"]) {
+    if (typeof item !== "object" || item === null) continue;
+    const obj = item as Record<string, unknown>;
+    const key = obj["key"];
+    if (typeof key !== "number" || !Number.isInteger(key) || known.has(key)) continue;
+    const shell = typeof obj["shell"] === "string" && obj["shell"] !== "" ? obj["shell"] : undefined;
+    const name = typeof obj["name"] === "string" && obj["name"] !== "" ? obj["name"] : undefined;
+    const cwd = typeof obj["cwd"] === "string" && obj["cwd"] !== "" ? obj["cwd"] : undefined;
+    const parentKey =
+      typeof obj["parentKey"] === "number" && Number.isInteger(obj["parentKey"])
+        ? obj["parentKey"]
+        : undefined;
+    known.add(key);
+    entries.push({
+      key,
+      ...(shell !== undefined ? { shell } : {}),
+      ...(name !== undefined ? { name } : {}),
+      ...(cwd !== undefined ? { cwd } : {}),
+      ...(parentKey !== undefined ? { parentKey } : {}),
+    });
+  }
+
+  const tabs: SavedTerminalTab[] = [];
+  const used = new Set<number>();
+  for (const item of raw["tabs"]) {
+    if (typeof item !== "object" || item === null) continue;
+    const obj = item as Record<string, unknown>;
+    if (!Array.isArray(obj["panes"])) continue;
+    const panes: number[] = [];
+    const rawSizes = Array.isArray(obj["sizes"]) ? obj["sizes"] : [];
+    const pickedSizes: unknown[] = [];
+    obj["panes"].forEach((paneKey, index) => {
+      if (
+        typeof paneKey === "number" &&
+        Number.isInteger(paneKey) &&
+        known.has(paneKey) &&
+        !used.has(paneKey)
+      ) {
+        used.add(paneKey);
+        panes.push(paneKey);
+        pickedSizes.push(rawSizes[index]);
+      }
+    });
+    if (panes.length === 0) continue;
+    tabs.push({ panes, sizes: normalizeSizes(pickedSizes, panes.length) });
+  }
+
+  if (tabs.length === 0) return undefined;
+
+  const filteredEntries = breaksParentCycles(entries.filter((entry) => used.has(entry.key)));
+  const rawActiveTab = raw["activeTab"];
+  const activeTab =
+    typeof rawActiveTab === "number" && Number.isInteger(rawActiveTab)
+      ? Math.max(0, Math.min(tabs.length - 1, rawActiveTab))
+      : 0;
+  const rawActivePane = raw["activePane"];
+  const activePane =
+    typeof rawActivePane === "number" && Number.isInteger(rawActivePane) && used.has(rawActivePane)
+      ? rawActivePane
+      : tabs[activeTab]?.panes[0];
+
+  return { tabs, activeTab, activePane, entries: filteredEntries };
+}

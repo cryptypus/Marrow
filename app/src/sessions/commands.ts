@@ -5,7 +5,36 @@ import { changeSetting, useSettings } from "../stores/settings";
 import type { SettingKey, Settings } from "../settings/schema";
 import { copy } from "../utils/copy";
 import { exportProfile, importProfile } from "./profiles";
-import { clearTimeline, recordTimelineEvent, searchTimeline, useTimeline } from "./timeline";
+import {
+  clearTimeline,
+  recordTimelineEvent,
+  searchTimeline,
+  serializeTimeline,
+  TIMELINE_KINDS,
+  type TimelineEvent,
+  type TimelineKind,
+  useTimeline,
+} from "./timeline";
+
+function showTimelineEvents(title: string, events: TimelineEvent[]) {
+  if (events.length === 0) {
+    inform("No session timeline events recorded yet.");
+    return;
+  }
+  pick(
+    title,
+    events.map((ev) => ({
+      id: String(ev.id),
+      label: `[${ev.kind}] ${ev.title}`,
+      detail: [ev.author, ev.detail, ev.path, new Date(ev.timestamp).toLocaleTimeString()]
+        .filter(Boolean)
+        .join(" · "),
+      run: () => {
+        if (ev.path) void executeCommand("vscode.open", { path: ev.path });
+      },
+    })),
+  );
+}
 
 export function registerSessionCommands() {
   registerCommands("Sessions", {
@@ -64,24 +93,47 @@ export function registerSessionCommands() {
     "marrow.sessions.searchTimeline": {
       title: "Search Session Timeline…",
       run: () => {
-        const events = searchTimeline(useTimeline.getState().events, "");
+        showTimelineEvents(
+          "Search session timeline…",
+          searchTimeline(useTimeline.getState().events, ""),
+        );
+      },
+    },
+    "marrow.sessions.filterTimeline": {
+      title: "Filter Session Timeline by Kind…",
+      run: () => {
+        const events = useTimeline.getState().events;
         if (events.length === 0) {
           inform("No session timeline events recorded yet.");
           return;
         }
+        const counts = new Map<TimelineKind, number>();
+        for (const ev of events) counts.set(ev.kind, (counts.get(ev.kind) ?? 0) + 1);
         pick(
-          "Search session timeline…",
-          events.map((ev) => ({
-            id: String(ev.id),
-            label: `[${ev.kind}] ${ev.title}`,
-            detail: [ev.detail, ev.path, new Date(ev.timestamp).toLocaleTimeString()]
-              .filter(Boolean)
-              .join(" · "),
-            run: () => {
-              if (ev.path) void executeCommand("vscode.open", { path: ev.path });
-            },
-          })),
+          "Filter session timeline by kind",
+          TIMELINE_KINDS.map((kind) => {
+            const count = counts.get(kind) ?? 0;
+            return {
+              id: kind,
+              label: kind,
+              detail: `${count} event${count === 1 ? "" : "s"}`,
+              run: () =>
+                showTimelineEvents(`Timeline: ${kind}`, searchTimeline(events, "", kind)),
+            };
+          }),
         );
+      },
+    },
+    "marrow.sessions.exportTimeline": {
+      title: "Export Session Timeline to Clipboard",
+      run: async () => {
+        const { events, retentionMax } = useTimeline.getState();
+        if (events.length === 0) {
+          inform("No session timeline events to export.");
+          return;
+        }
+        await copy(serializeTimeline(events, retentionMax), "session timeline");
+        inform(`Copied ${events.length} timeline event${events.length === 1 ? "" : "s"}.`);
       },
     },
     "marrow.sessions.clearTimeline": {
