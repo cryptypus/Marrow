@@ -189,7 +189,7 @@ export default function ImportsEditor({ path }: { path: string }) {
   else if (result === undefined) message = "Indexing imports…";
   else if (typeof result === "string") message = result;
   else if (result.state === "unsupported")
-    message = "Import inspection supports JavaScript and TypeScript files.";
+    message = "Import inspection supports JavaScript, TypeScript and Python files.";
   else if (result.state === "unavailable")
     message = "This file is missing, excluded, or too large to index.";
   else if (result.state === "indexing")

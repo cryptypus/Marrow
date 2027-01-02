@@ -270,6 +270,8 @@ describe.concurrent("the running app", () => {
       "main.ts":
         "// A saved source file.\nimport './thing';\nimport value from 'sample-package';\n",
       "thing.ts": "export {};\n",
+      "example.py": "import helper as h\n",
+      "helper.py": "value = 42\n",
       "notes.txt": "plain text\n",
     });
     const data = mkdtempSync(join(tmpdir(), "marrow-test-"));
@@ -296,10 +298,15 @@ describe.concurrent("the running app", () => {
     await app.page.getByRole("button", { name: "moved.ts", exact: true }).waitFor();
     expect(await app.page.getByRole("button", { name: "thing.ts", exact: true }).count()).toBe(0);
 
+    await open(app, join(folder, "example.py"));
+    await run(app, "marrow.architecture.imports");
+    await app.page.getByRole("button", { name: "helper.py", exact: true }).click();
+    await until(async () => (await state(app)).activeFile, join(folder, "helper.py"));
+
     await open(app, join(folder, "notes.txt"));
     await run(app, "marrow.architecture.imports");
     await app.page
-      .getByText("Import inspection supports JavaScript and TypeScript files.")
+      .getByText("Import inspection supports JavaScript, TypeScript and Python files.")
       .waitFor();
   });
 

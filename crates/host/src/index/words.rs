@@ -33,7 +33,7 @@ pub struct Read {
 }
 
 /// Changed when what is stored changes, so that an old one is made anew.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const LONGEST_WORD: usize = 64;
 /// More different words than this are in data, not in something people read.
 const MOST_WORDS: usize = 20_000;

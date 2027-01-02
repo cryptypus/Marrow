@@ -1,4 +1,4 @@
-//! Static ES module requests and conservative local links for JavaScript and TypeScript.
+//! Static JavaScript, TypeScript and Python imports with conservative local links.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -83,12 +83,15 @@ pub(super) fn supported(path: &str) -> bool {
     Path::new(path)
         .extension()
         .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| EXTENSIONS.contains(&extension))
+        .is_some_and(|extension| extension == "py" || EXTENSIONS.contains(&extension))
 }
 
 pub(super) fn read(path: &str, source: &str) -> Option<Parsed> {
     if !supported(path) {
         return None;
+    }
+    if path.ends_with(".py") {
+        return python_requests(source);
     }
     let allocator = Allocator::default();
     let source_type = SourceType::from_path(path).ok()?;
@@ -133,6 +136,93 @@ pub(super) fn read(path: &str, source: &str) -> Option<Parsed> {
     })
 }
 
+fn python_requests(source: &str) -> Option<Parsed> {
+    let mut parser = tree_sitter::Parser::new();
+    parser
+        .set_language(&tree_sitter_python::LANGUAGE.into())
+        .ok()?;
+    let tree = parser.parse(source, None)?;
+    let mut requests = Vec::new();
+    let mut cursor = tree.walk();
+    let mut truncated = false;
+    'walk: loop {
+        let node = cursor.node();
+        let field = match node.kind() {
+            "import_statement" => Some("name"),
+            "import_from_statement" => Some("module_name"),
+            _ => None,
+        };
+        if let Some(field) = field {
+            let mut children = node.walk();
+            for item in node.children_by_field_name(field, &mut children) {
+                if requests.len() == MAX_REQUESTS {
+                    truncated = true;
+                    break 'walk;
+                }
+                let module = item.child_by_field_name("name").unwrap_or(item);
+                let raw = source.get(module.byte_range())?;
+                let before = source.get(..module.start_byte())?.rsplit('\n').next()?;
+                let specifier = (raw.len() <= 512
+                    && raw.chars().all(|c| {
+                        c == '.' || c == '_' || c.is_alphanumeric() || matches!(c, ' ' | '\t')
+                    }))
+                .then(|| raw.split_whitespace().collect());
+                requests.push(Request {
+                    specifier,
+                    line: module.start_position().row as u32 + 1,
+                    column: before.encode_utf16().count() as u32 + 1,
+                    reexport: false,
+                });
+            }
+        } else if cursor.goto_first_child() {
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                break 'walk;
+            }
+        }
+    }
+    Some(Parsed {
+        requests,
+        incomplete: tree.root_node().has_error(),
+        truncated,
+    })
+}
+
+fn python_destination(
+    source: &str,
+    name: &str,
+    can_open: &mut impl FnMut(&str) -> bool,
+) -> Destination {
+    let module = name.trim_start_matches('.');
+    let level = name.len() - module.len();
+    let mut parts = Vec::new();
+    if level > 0 {
+        parts.extend(source.split('/'));
+        if level >= parts.len() {
+            return Destination::Unresolved;
+        }
+        parts.truncate(parts.len() - level);
+    }
+    if !module.is_empty() {
+        parts.extend(module.split('.'));
+    }
+    let stem = parts.join("/");
+    if stem.is_empty() || !clean_path(&stem).is_ok_and(|clean| clean == stem) {
+        return Destination::Unresolved;
+    }
+    let file = format!("{stem}.py");
+    let package = format!("{stem}/__init__.py");
+    match (!module.is_empty() && can_open(&file), can_open(&package)) {
+        (true, true) => Destination::Ambiguous,
+        (true, false) => Destination::Local(file),
+        (false, true) => Destination::Local(package),
+        _ if level == 0 => Destination::Bare,
+        _ => Destination::Unresolved,
+    }
+}
+
 const MAX_CYCLES: usize = 20;
 const MAX_CYCLE_DEPTH: usize = 16;
 
@@ -157,6 +247,9 @@ impl Parsed {
             .map(|request| {
                 let destination = match request.specifier.as_deref() {
                     None => Destination::Omitted,
+                    Some(name) if source.ends_with(".py") => {
+                        python_destination(source, name, can_open)
+                    }
                     Some(name) if name.starts_with("./") || name.starts_with("../") => {
                         resolve(source, name, can_open)
                     }
@@ -192,10 +285,15 @@ pub(super) fn analyze<'a>(
             let Some(spec) = request.specifier.as_deref() else {
                 continue;
             };
-            if !spec.starts_with("./") && !spec.starts_with("../") {
+            if !source.ends_with(".py") && !spec.starts_with("./") && !spec.starts_with("../") {
                 continue;
             }
-            if let Destination::Local(dest) = resolve(source, spec, &mut can_open) {
+            let destination = if source.ends_with(".py") {
+                python_destination(source, spec, &mut can_open)
+            } else {
+                resolve(source, spec, &mut can_open)
+            };
+            if let Destination::Local(dest) = destination {
                 total_local_edges += 1;
                 if dest == target {
                     incoming.push(IncomingEdge {
@@ -382,7 +480,7 @@ fn resolve(source: &str, name: &str, can_open: &mut impl FnMut(&str) -> bool) ->
     }
     let directory_only =
         base.is_empty() || name.ends_with('/') || name.ends_with("/.") || name.ends_with("/..");
-    if !directory_only && supported(&base) {
+    if !directory_only && !base.ends_with(".py") && supported(&base) {
         return if can_open(&base) {
             Destination::Local(base)
         } else {
@@ -413,6 +511,55 @@ fn resolve(source: &str, name: &str, can_open: &mut impl FnMut(&str) -> bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn python_imports_follow_aliases_and_relative_cycles() {
+        let a = read(
+            "pkg/a.py",
+            "# import fake\ns = '''import fake'''\nimport os, pkg.b as b\n",
+        )
+        .unwrap();
+        let b = read("pkg/b.py", "from .a import (\n    value,\n)\n").unwrap();
+        assert_eq!(a.requests.len(), 2);
+        assert_eq!(a.requests[1].specifier.as_deref(), Some("pkg.b"));
+        assert_eq!((a.requests[1].line, a.requests[1].column), (3, 12));
+        let files = [("pkg/a.py", &a), ("pkg/b.py", &b)];
+        let View::Ready {
+            edges,
+            incoming,
+            summary,
+            ..
+        } = analyze("pkg/a.py", a.clone(), files.into_iter(), |p| {
+            matches!(p, "pkg/a.py" | "pkg/b.py")
+        })
+        else {
+            panic!("expected a graph")
+        };
+        assert!(matches!(edges[0].destination, Destination::Bare));
+        assert_eq!(incoming.len(), 1);
+        assert_eq!(incoming[0].source, "pkg/b.py");
+        assert_eq!(summary.cycle_count, 1);
+    }
+
+    #[test]
+    fn python_package_targets_stay_inside_the_project() {
+        let parsed = read(
+            "pkg/sub/a.py",
+            "from .. import item\nimport both\nfrom ....bad import x\n",
+        )
+        .unwrap();
+        let View::Ready { edges, .. } = parsed.view("pkg/sub/a.py", |p| {
+            matches!(p, "pkg/__init__.py" | "both.py" | "both/__init__.py")
+        }) else {
+            panic!("expected imports")
+        };
+        assert!(matches!(&edges[0].destination, Destination::Local(p) if p == "pkg/__init__.py"));
+        assert!(matches!(edges[1].destination, Destination::Ambiguous));
+        assert!(matches!(edges[2].destination, Destination::Unresolved));
+        let many = read("a.py", &"import some\n".repeat(251)).unwrap();
+        assert!(many.truncated);
+        assert_eq!(many.requests.len(), 250);
+    }
 
     #[test]
     fn parses_static_requests_and_keeps_source_order() {

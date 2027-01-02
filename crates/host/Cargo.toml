@@ -24,6 +24,8 @@ notify = "9.0.1"
 oxc_allocator = "0.152.0"
 oxc_parser = { version = "0.152.0", default-features = false }
 oxc_span = "0.152.0"
+tree-sitter = "0.25"
+tree-sitter-python = "0.25"
 portable-pty = "0.9.0"
 rand = "0.8"
 rmp-serde = "1"
