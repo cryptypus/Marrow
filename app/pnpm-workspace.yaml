@@ -1,0 +1,5 @@
+catalog:
+  dompurify: "3.5.3"
+
+overrides:
+  "monaco-editor@0.58.0>dompurify": "catalog:"

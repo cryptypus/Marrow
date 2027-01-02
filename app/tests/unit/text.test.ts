@@ -73,6 +73,13 @@ describe("patterns", () => {
     expect(typedPatterns("src, ./docs")).toEqual(["**/src", "**/src/**", "docs", "docs/**"]);
     expect(typedPatterns("*.{ts,tsx}")).toHaveLength(2);
   });
+
+  it("treats regex punctuation in glob literals as filename text", () => {
+    const pattern = globToRegExp("**/report[1].(draft)++.*");
+    expect(pattern.test("src/report[1].(draft)++.txt")).toBe(true);
+    expect(pattern.test("src/report1Xdraft.txt")).toBe(false);
+    expect(globToRegExp(String.raw`a\b\c`).test(String.raw`a\b\c`)).toBe(true);
+  });
 });
 
 describe("finding files", () => {

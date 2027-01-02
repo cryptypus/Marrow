@@ -10,10 +10,13 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use argon2::{Algorithm, Argon2, Params, Version};
-use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce, aead::Aead};
+use argon2::{Algorithm, Argon2, Params, Version, password_hash::Output};
+use chacha20poly1305::{
+    KeyInit, XChaCha20Poly1305, XNonce,
+    aead::{Aead, AeadCore},
+};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
-use rand::RngCore;
+use rand::{Rng, distributions::Standard, rngs::OsRng};
 use serde::{Deserialize, Serialize};
 use tar::{Archive, Builder};
 
@@ -163,21 +166,16 @@ pub fn encrypt_bytes(plaintext: &[u8], passphrase: &str) -> Result<Vec<u8>> {
             "An encryption passphrase is required for encrypted backups",
         ));
     }
-    let mut salt = [0u8; SALT_LEN];
-    let mut nonce_bytes = [0u8; NONCE_LEN];
-    rand::thread_rng().fill_bytes(&mut salt);
-    rand::thread_rng().fill_bytes(&mut nonce_bytes);
-
-    let key = derive_key(passphrase, &salt)?;
-    let cipher = XChaCha20Poly1305::new(&key.into());
-    let ciphertext = cipher
-        .encrypt(XNonce::from_slice(&nonce_bytes), plaintext)
+    let salt: [u8; SALT_LEN] = OsRng.sample(Standard);
+    let nonce = XChaCha20Poly1305::generate_nonce(OsRng);
+    let ciphertext = backup_cipher(passphrase, &salt)?
+        .encrypt(&nonce, plaintext)
         .map_err(|_| Error::unknown("Backup encryption failed"))?;
 
     let mut out = Vec::with_capacity(ENC_MAGIC.len() + SALT_LEN + NONCE_LEN + ciphertext.len());
     out.extend_from_slice(ENC_MAGIC);
     out.extend_from_slice(&salt);
-    out.extend_from_slice(&nonce_bytes);
+    out.extend_from_slice(&nonce);
     out.extend_from_slice(&ciphertext);
     Ok(out)
 }
@@ -201,9 +199,7 @@ pub fn decrypt_bytes(blob: &[u8], passphrase: &str) -> Result<Vec<u8>> {
     let nonce = &blob[ENC_MAGIC.len() + SALT_LEN..header];
     let ciphertext = &blob[header..];
 
-    let key = derive_key(passphrase, salt)?;
-    let cipher = XChaCha20Poly1305::new(&key.into());
-    cipher
+    backup_cipher(passphrase, salt)?
         .decrypt(XNonce::from_slice(nonce), ciphertext)
         .map_err(|_| {
             Error::new(
@@ -213,15 +209,19 @@ pub fn decrypt_bytes(blob: &[u8], passphrase: &str) -> Result<Vec<u8>> {
         })
 }
 
-fn derive_key(passphrase: &str, salt: &[u8]) -> Result<[u8; 32]> {
-    let mut key = [0u8; 32];
+fn backup_cipher(passphrase: &str, salt: &[u8]) -> Result<XChaCha20Poly1305> {
     // Pin explicit Argon2id parameters (matching argon2 0.5 defaults) so future upgrades stay compatible.
     let params = Params::new(19_456, 2, 1, Some(32))
         .map_err(|err| Error::unknown(format!("Key derivation parameters invalid: {err}")))?;
-    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-        .hash_password_into(passphrase.as_bytes(), salt, &mut key)
-        .map_err(|err| Error::unknown(format!("Key derivation failed: {err}")))?;
-    Ok(key)
+    let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
+    let key = Output::init_with(32, |out| {
+        argon
+            .hash_password_into(passphrase.as_bytes(), salt, out)
+            .map_err(Into::into)
+    })
+    .map_err(|err| Error::unknown(format!("Key derivation failed: {err}")))?;
+    XChaCha20Poly1305::new_from_slice(key.as_bytes())
+        .map_err(|_| Error::unknown("Derived backup key has an invalid length"))
 }
 
 fn shared_files(root: &Path, filter: FilterConfig) -> Vec<String> {
@@ -922,6 +922,37 @@ mod tests {
         );
         // Secret `.env` was never touched or deleted by restore
         assert!(proj.path().join(".env").exists());
+    }
+
+    #[test]
+    fn decrypts_existing_version_one_backups() {
+        let bytes = hex::decode(concat!(
+            "4d52424b454e4331101112131415161718191a1b1c1d1e1f202122232425262728292a",
+            "2b2c2d2e2f30313233343536371c5d3f856132ab394d88ca3a62c9eb75bdeb61f92f6d",
+            "81dc0dfe6b284e1173cfd22fcf9b6c",
+        ))
+        .unwrap();
+        assert_eq!(
+            decrypt_bytes(&bytes, "test passphrase").unwrap(),
+            b"backup format fixture",
+        );
+    }
+
+    #[test]
+    fn encryption_generates_a_fresh_salt_and_nonce_each_time() {
+        let salt_start = ENC_MAGIC.len();
+        let nonce_start = salt_start + SALT_LEN;
+        let ciphertext_start = nonce_start + NONCE_LEN;
+        let first = encrypt_bytes(b"backup", "test passphrase").unwrap();
+        let second = encrypt_bytes(b"backup", "test passphrase").unwrap();
+        assert_ne!(
+            first[salt_start..nonce_start],
+            second[salt_start..nonce_start]
+        );
+        assert_ne!(
+            first[nonce_start..ciphertext_start],
+            second[nonce_start..ciphertext_start],
+        );
     }
 
     #[test]

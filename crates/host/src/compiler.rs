@@ -1640,6 +1640,23 @@ mod tests {
     }
 
     #[test]
+    fn extracts_deflated_zip_toolchain_files() {
+        use std::io::{Cursor, Write};
+
+        let data = b"hello-toolchain";
+        let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        archive.start_file("pkg-1.0/bin/tool.txt", options).unwrap();
+        archive.write_all(data).unwrap();
+        let bytes = archive.finish().unwrap().into_inner();
+
+        let out = tempfile::tempdir().unwrap();
+        extract_zip_safe(&bytes, out.path(), 1).unwrap();
+        assert_eq!(fs::read(out.path().join("bin/tool.txt")).unwrap(), data);
+    }
+
+    #[test]
     fn sanitize_version_rejects_shell_and_path_injection() {
         assert_eq!(sanitize_version("9.0").as_deref(), Some("9.0"));
         assert_eq!(sanitize_version("v24.16.0").as_deref(), Some("24.16.0"));

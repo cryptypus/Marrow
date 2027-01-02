@@ -23,7 +23,7 @@ export function globToRegExp(pattern: string): RegExp {
       text += ")";
       depth -= 1;
     } else if (character === "," && depth > 0) text += "|";
-    else text += character.replace(/[.+^$()|[\]\\}]/, "\\$&");
+    else text += character.replace(/[.+^$()|[\]\\}]/g, "\\$&");
   }
   // What is inside a folder that matches is left out with it.
   const expression = new RegExp(`^${text}(?:/.*)?$`, "i");

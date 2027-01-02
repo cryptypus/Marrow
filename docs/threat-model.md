@@ -21,7 +21,7 @@ What Marrow protects, what it treats as untrusted, and the boundaries it enforce
 | **Untrusted repositories** | Malicious `.vscode/settings.json`, `launch.json`, `tasks.json`, LSP servers, or `AGENTS.md` | Folder trust required before starting LSPs, debuggers, tasks, or trusting project agent instructions; project settings can never override shells, binaries, models, or AI actions |
 | **Local programs / web pages** | Connecting to the local agent MCP bridge | Bound to `127.0.0.1` only; requires a 32-byte per-launch random secret read from a user-only file; invalid handshakes drop immediately |
 | **AI agents** | Prompt injection via files, terminal output, or other agents; runaway loops; overwriting others | Isolated working copies; human-only approvals in Marrow's window; one-agent-per-file locks; time/step/token limits; full local audit log |
-| **Backup destinations** | Reading or tampering with stored snapshots | Encrypted with **XChaCha20-Poly1305** + **Argon2id** (unique salt and nonce per snapshot); tampered archives fail authentication; passphrase is never stored |
+| **Backup destinations** | Reading or tampering with stored snapshots | Encrypted copies use **XChaCha20-Poly1305** and **Argon2id**. Each encryption draws a fresh salt and nonce from the operating system. Tampered archives fail authentication. |
 | **Embedded web views** | Remote pages calling editor APIs or reading local files | Strict CSP, separate browser capability scope, `http:`/`https:` only (blocks `file:`, `javascript:`, `data:`), `no-referrer`, popups and device permissions denied |
 
 ---
@@ -48,6 +48,7 @@ What Marrow protects, what it treats as untrusted, and the boundaries it enforce
 
 ## Encrypted backups & toolchains
 
+- Existing `MRBKENC1` backups use the same format and can be decrypted with their original passphrase.
 - **No passphrase recovery**: Marrow never stores your off-device backup passphrase. If you lose it, encrypted off-device backups cannot be decrypted.
 - **Explicit toolchain installs**: Missing compilers, language servers, or debuggers are never installed silently. Marrow shows the tool, source, and target location and verifies published checksums where available.
 

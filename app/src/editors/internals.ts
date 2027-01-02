@@ -2,12 +2,12 @@
  * The few parts of Monaco that Marrow needs and Monaco does not publish. They can change with any
  * version, so Monaco's version is pinned and everything that depends on them is in this file.
  */
+import purify from "dompurify";
+
 // @ts-expect-error -- not published, so there are no types
 import { KeyCodeUtils } from "monaco-editor/base/common/keyCodes";
 // @ts-expect-error -- the same
 import { CancellationToken } from "monaco-editor/base/common/cancellation";
-// @ts-expect-error -- the same
-import purify from "monaco-editor/base/browser/dompurify/dompurify";
 // @ts-expect-error -- the same
 import { parse } from "monaco-editor/base/common/marked/marked";
 // @ts-expect-error -- the same
@@ -66,7 +66,7 @@ export function renderMarkdown(text: string): DocumentFragment {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["style", "form", "button", "select", "textarea", "video", "audio", "source"],
     FORBID_ATTR: ["style", "id", "srcset", "background", "name"],
-  }) as DocumentFragment;
+  }) ?? document.createDocumentFragment();
   // The app's own classes would give a file the looks of a button or cover the window.
   for (const element of content.querySelectorAll<HTMLElement>("[class]")) {
     const language = /(?:^|\s)language-(\S+)/.exec(element.className)?.[1];

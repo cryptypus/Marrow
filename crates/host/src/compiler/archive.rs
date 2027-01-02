@@ -81,7 +81,10 @@ pub fn extract_zip_safe(bytes: &[u8], dest: &Path, strip: usize) -> Result<()> {
         if unix_mode.is_some_and(|m| (m & 0o170000) == 0o120000) {
             continue;
         }
-        let raw = entry.name().replace('\\', "/");
+        let name = entry
+            .name()
+            .map_err(|err| Error::unknown(format!("Invalid zip entry name: {err}")))?;
+        let raw = name.replace('\\', "/");
         let stripped = strip_path_components(&raw, strip);
         if stripped.is_empty() {
             continue;

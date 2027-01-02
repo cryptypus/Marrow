@@ -7,6 +7,10 @@ import { pdfFiles } from "./vite.pdf.ts";
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), fileIcons(), pdfFiles()],
+  resolve: {
+    // Monaco 0.58.0 imports a vendored sanitizer that the pnpm override cannot replace.
+    alias: [{ find: /^\.\/dompurify\/dompurify\.js$/, replacement: "dompurify" }],
+  },
   clearScreen: false,
   server: {
     port: 5193,
