@@ -2109,6 +2109,20 @@ impl Session {
 
     // Joining.
 
+    fn join_failed(&self, why: String) {
+        {
+            let mut room = lock(&self.room);
+            // A join started before takeover can fail after we become the host.
+            if room.is_host || self.is_over() {
+                return;
+            }
+            if !matches!(room.standing, Standing::Away { .. }) {
+                room.standing = Standing::Away { reason: why };
+            }
+        }
+        self.changed();
+    }
+
     fn keep_joined(self: &Arc<Self>) {
         let session = Arc::clone(self);
         thread::spawn(move || {
@@ -2124,16 +2138,7 @@ impl Session {
                         session.end(&why);
                         return;
                     }
-                    Err(Failed::Now(why)) => {
-                        {
-                            let mut room = lock(&session.room);
-                            if !session.is_over() && !matches!(room.standing, Standing::Away { .. })
-                            {
-                                room.standing = Standing::Away { reason: why };
-                            }
-                        }
-                        session.changed();
-                    }
+                    Err(Failed::Now(why)) => session.join_failed(why),
                 }
                 if session.is_over() || session.is_host() {
                     return;

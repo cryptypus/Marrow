@@ -872,6 +872,13 @@ impl Workshop {
             return;
         }
         let mut state = lock(&seat.state);
+        // Listening for a slow tool's result does not end the work or its approval request.
+        if mood == Mood::Waiting
+            && matches!(state.mood, Some(Mood::Working | Mood::Asking))
+            && !state.pending.is_empty()
+        {
+            return;
+        }
         let is_new = state.mood != Some(mood) || state.doing != doing;
         state.mood = Some(mood);
         doing.clone_into(&mut state.doing);

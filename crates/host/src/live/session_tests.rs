@@ -395,6 +395,22 @@ fn someone_who_may_only_look_cannot_change_anything() {
 }
 
 #[test]
+fn late_join_failure_preserves_hosting_after_takeover() {
+    let mut net = Net::new(0, 0);
+    let ann = net.add("Ann");
+    let bea = net.add("Bea");
+    ann.go_live();
+    let guest = bea.join(&ann, Role::Editor);
+    ann.live.close();
+    wait("Bea notices", || {
+        matches!(guest.view().standing, Standing::Away { .. })
+    });
+    guest.take_over().unwrap();
+    guest.join_failed("old host unavailable".to_owned());
+    assert_eq!(guest.view().standing, Standing::Hosting);
+}
+
+#[test]
 fn work_goes_on_without_the_host_and_is_merged() {
     let mut net = Net::new(0, 0);
     let ann = net.add("Ann");

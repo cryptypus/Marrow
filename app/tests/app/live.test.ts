@@ -311,7 +311,21 @@ describe.concurrent("live projects", () => {
     await ana.page.getByRole("button", { name: "Host it from here" }).click();
     await until(() => standing(ana), "hosting");
     const again = await launchAs(net, 1, [there], ben.dataDir);
-    await until(() => standing(again), "joined", 60_000);
+    try {
+      await until(() => standing(again), "joined", 60_000);
+    } catch (error) {
+      const [anaState, againState] = await Promise.all([live(ana), live(again)]);
+      throw new Error(
+        [
+          "Ben did not rejoin Ana:",
+          `again=${JSON.stringify(againState?.project?.standing ?? null)}`,
+          `(isHost=${againState?.project?.isHost ?? null}, problems=${JSON.stringify(again.problems)})`,
+          `ana=${JSON.stringify(anaState?.project?.standing ?? null)}`,
+          `(isHost=${anaState?.project?.isHost ?? null}, problems=${JSON.stringify(ana.problems)})`,
+        ].join(" "),
+        { cause: error },
+      );
+    }
     await until(() => readFileSync(join(there, "a.txt"), "utf8"), "ana alone one\n");
     expect(ana.problems).toEqual([]);
     expect(again.problems).toEqual([]);
