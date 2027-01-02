@@ -638,6 +638,17 @@ const naming = (kind: "newFile" | "newFolder") => async (target?: string) => {
 
 /** Cut or copied in the explorer, until it is pasted. */
 let clipboard: { paths: string[]; cut: boolean } | undefined;
+/** Recheck on paste because the system clipboard can change while the menu is open. */
+async function pasteSource() {
+  if (useProject.getState().boot.platform !== "win32") return clipboard;
+  const pending = clipboard;
+  const files = await host.clipboardFiles();
+  if (files.length) return { paths: files, cut: false };
+  if (!pending) return undefined;
+  const text = (await navigator.clipboard.readText()).replaceAll("\r\n", "\n");
+  return clipboard === pending && text === pending.paths.join("\n") ? pending : undefined;
+}
+
 const take = (cut: boolean) => () => {
   if (!cut && useProject.getState().boot.platform === "win32") {
     clipboard = undefined;
@@ -716,25 +727,10 @@ registerCommands("Files", {
     run: async () => {
       const folder = await targetFolder();
       if (folder === undefined) return;
-      if (useProject.getState().boot.platform === "win32") {
-        const files = await host.clipboardFiles();
-        if (files.length) {
-          clipboard = undefined;
-          return copyInto(files, folder);
-        }
-        const pending = clipboard;
-        if (
-          !pending ||
-          (await navigator.clipboard.readText()).replaceAll("\r\n", "\n") !==
-            pending.paths.join("\n") ||
-          clipboard !== pending
-        ) {
-          throw new Error("Copy files or folders before pasting here.");
-        }
-      }
-      if (!clipboard) return;
-      const { paths, cut } = clipboard;
-      if (cut) clipboard = undefined;
+      const source = await pasteSource();
+      if (!source) throw new Error("Copy files or folders before pasting here.");
+      const { paths, cut } = source;
+      if (cut && source === clipboard) clipboard = undefined;
       await (cut ? moveInto(paths, folder) : copyInto(paths, folder));
     },
   },
@@ -1518,5 +1514,5 @@ registerBrowserCommands();
 registerDebugCommands(showView);
 registerViewerCommands();
 registerPluginCommands();
-setCanPaste(() => clipboard !== undefined || useProject.getState().boot.platform === "win32");
+setCanPaste(async () => (await pasteSource()) !== undefined);
 defineMenus();

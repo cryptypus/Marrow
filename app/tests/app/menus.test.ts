@@ -77,6 +77,8 @@ describe("right-click menus", { concurrent: true, timeout: 90_000 }, () => {
     });
     expect(missing).toEqual([]);
 
+    // The Windows clipboard is shared with other tests and can still contain files.
+    await app.page.evaluate(() => navigator.clipboard.writeText(""));
     const files = app.page.locator('[data-view="explorer"]');
     const file = await menuOf(app, files.locator("[data-row]", { hasText: "a.ts" }));
     expect(file[0]).toBe("Open to the side");
@@ -116,6 +118,24 @@ describe("right-click menus", { concurrent: true, timeout: 90_000 }, () => {
     await menuOf(app, tab);
     await app.page.getByRole("menuitem", { name: "Unpin" }).waitFor();
     await close(app);
+
+    // A native file list enables Paste even without an internal clipboard entry.
+    await menuOf(app, files.locator("[data-row]", { hasText: "a.ts" }));
+    await choose(app, "Copy");
+    await app.page.waitForFunction(
+      async (path) => {
+        const { invoke } = Reflect.get(window, "__TAURI_INTERNALS__") as {
+          invoke: (command: string) => Promise<string[]>;
+        };
+        return (await invoke("clipboard_files")).includes(path);
+      },
+      join(root, "a.ts"),
+    );
+    await menuOf(app, files.locator("[data-row]", { hasText: "b" }).last());
+    expect(await paste.getAttribute("aria-disabled")).toBe("false");
+    await choose(app, "Paste");
+    await until(() => existsSync(join(root, "b", "a.ts")), true);
+
     expect(app.problems).toEqual([]);
     await app.close();
   });

@@ -1,6 +1,6 @@
 import { ChevronRight, Copy, Ellipsis, type LucideIcon } from "lucide-react";
 import { ContextMenu, DropdownMenu } from "radix-ui";
-import { type MouseEvent, type ReactNode, useState } from "react";
+import { type MouseEvent, type ReactNode, Suspense, use, useState } from "react";
 
 import { useShortcut } from "../commands/shortcuts";
 import { copy, selectedText } from "../utils/copy";
@@ -12,7 +12,7 @@ export interface MenuAction {
   /** Command whose shortcut is shown beside the label. */
   command?: string;
   /** Why it cannot be done just now. */
-  why?: string;
+  why?: string | Promise<string | undefined>;
 }
 
 /** Entries behind one word. */
@@ -100,7 +100,16 @@ function Entries({ kit, entries }: { kit: typeof ContextMenu; entries: MenuEntry
       // oxlint-disable-next-line react/no-array-index-key -- separators have no identity
       return <kit.Separator key={index} className="mx-2 my-1 h-px bg-border" />;
     }
-    if (!("items" in entry)) return <Action key={entry.label} kit={kit} action={entry} />;
+    if (!("items" in entry)) {
+      const action = <Action key={entry.label} kit={kit} action={entry} />;
+      return entry.why instanceof Promise ? (
+        <Suspense key={entry.label} fallback={null}>
+          {action}
+        </Suspense>
+      ) : (
+        action
+      );
+    }
     return (
       <kit.Sub key={entry.label}>
         <kit.SubTrigger className={`${ROW} data-[state=open]:bg-active`}>
@@ -120,7 +129,8 @@ function Entries({ kit, entries }: { kit: typeof ContextMenu; entries: MenuEntry
 
 function Action({ kit, action }: { kit: typeof ContextMenu; action: MenuAction }) {
   const shortcut = useShortcut(action.command ?? "");
-  const { icon: Icon, label, why, run } = action;
+  const { icon: Icon, label, run } = action;
+  const why = action.why instanceof Promise ? use(action.why) : action.why;
   return (
     <kit.Item
       className={ROW}
