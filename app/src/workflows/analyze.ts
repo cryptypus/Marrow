@@ -519,13 +519,15 @@ export function buildProjectWorkflow(
   let readmeIntro = "";
   if (readmeText) {
     for (const block of readmeText.split(/\r?\n\s*\r?\n/)) {
-      const clean = block
+      let text = block
         .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-        .replace(/<[^>]+>/g, "")
-        .replace(/[`*_#]/g, "")
-        .replace(/\s+/g, " ")
-        .trim();
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+      let prev: string;
+      do {
+        prev = text;
+        text = text.replace(/<[^>]*>/g, "");
+      } while (text !== prev);
+      const clean = text.replace(/[<>`*_#]/g, "").replace(/\s+/g, " ").trim();
       if (clean.length >= 45 && !clean.startsWith("|")) {
         readmeIntro = clean.slice(0, 260);
         break;
