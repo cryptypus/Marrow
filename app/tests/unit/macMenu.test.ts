@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/menu", () => {
   const native = { new: async (options: unknown) => options };
   return {
+    CheckMenuItem: native,
     Menu: { new: async (options: unknown) => ({ setAsAppMenu: () => mocks.install(options) }) },
     MenuItem: native,
     PredefinedMenuItem: native,

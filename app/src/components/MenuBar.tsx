@@ -1,10 +1,11 @@
-import { ChevronRight, Menu as MenuIcon } from "lucide-react";
+import { Check, ChevronRight, Menu as MenuIcon } from "lucide-react";
 import { Menubar } from "radix-ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type MenuItem, MENUS } from "../app/menus";
 import { commandById, isEnabled, runCommand } from "../commands/registry";
 import { useShortcut } from "../commands/shortcuts";
+import { useSettings } from "../stores/settings";
 
 const CONTENT = "overlay z-50 min-w-64 p-1 outline-none";
 const ITEM =
@@ -108,7 +109,28 @@ function Items({ items, run }: { items: MenuItem[]; run: (id: string) => void })
 function Item({ id, run }: { id: string; run: (id: string) => void }) {
   const shortcut = useShortcut(id);
   const command = commandById(id);
+  // Subscribe to settings so toggle items (like Autosave) re-render with an up-to-date tick.
+  useSettings((state) => (command?.checked ? state.values : null));
   if (!command) return null;
+  if (command.checked) {
+    const on = command.checked();
+    return (
+      <Menubar.CheckboxItem
+        className={ITEM}
+        checked={on}
+        disabled={!isEnabled(id)}
+        onSelect={() => run(id)}
+      >
+        <span className="flex items-center gap-2">
+          <span className="inline-flex w-3.5 items-center justify-center text-accent">
+            {on && <Check size={13} />}
+          </span>
+          {command.title}
+        </span>
+        {shortcut && <span className="ml-auto text-secondary">{shortcut}</span>}
+      </Menubar.CheckboxItem>
+    );
+  }
   return (
     <Menubar.Item className={ITEM} disabled={!isEnabled(id)} onSelect={() => run(id)}>
       {command.title}

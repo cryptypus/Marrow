@@ -92,6 +92,8 @@ export interface Command {
   inTerminal?: boolean;
   /** Whether the command applies right now. It is not offered otherwise. */
   enabled?: () => boolean;
+  /** Whether a toggle command is currently on (shown with a tick in menus). */
+  checked?: () => boolean;
   /** Not in the palette, because it needs an argument or makes sense only in its place. */
   hidden?: boolean;
   menuOnly?: boolean;

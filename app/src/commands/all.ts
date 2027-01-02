@@ -202,6 +202,7 @@ registerCommands("File", {
   },
   "workbench.action.toggleAutoSave": {
     title: "Autosave",
+    checked: () => setting("files.autoSave") !== "off",
     run: () =>
       changeSetting("files.autoSave", setting("files.autoSave") === "off" ? "afterDelay" : "off"),
   },

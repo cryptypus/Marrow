@@ -1,9 +1,16 @@
 /** The menu bar at the top of the screen, which macOS expects instead of menus in the window. */
-import { Menu, MenuItem as NativeItem, PredefinedMenuItem, Submenu } from "@tauri-apps/api/menu";
+import {
+  CheckMenuItem,
+  Menu,
+  MenuItem as NativeItem,
+  PredefinedMenuItem,
+  Submenu,
+} from "@tauri-apps/api/menu";
 
 import { commandById, runCommand } from "../commands/registry";
 import { shortcutFor, useShortcuts } from "../commands/shortcuts";
 import { run } from "../stores/notifications";
+import { useSettings } from "../stores/settings";
 import { type MenuItem, MENUS } from "./menus";
 
 const KEYS: Record<string, string> = { cmd: "Cmd", ctrl: "Ctrl", alt: "Alt", shift: "Shift" };
@@ -26,16 +33,27 @@ const NATIVE: Record<string, "Cut" | "Copy" | "Paste" | "SelectAll"> = {
   "editor.action.selectAll": "SelectAll",
 };
 
-async function build(item: MenuItem): Promise<NativeItem | PredefinedMenuItem | Submenu> {
+async function build(
+  item: MenuItem,
+): Promise<CheckMenuItem | NativeItem | PredefinedMenuItem | Submenu> {
   if (item === "-") return PredefinedMenuItem.new({ item: "Separator" });
   if (typeof item !== "string") {
     return Submenu.new({ text: item.title, items: await Promise.all(item.items.map(build)) });
   }
   const native = NATIVE[item];
   if (native) return PredefinedMenuItem.new({ item: native });
+  const command = commandById(item);
   const keys = accelerator(item);
+  if (command?.checked) {
+    return CheckMenuItem.new({
+      text: command.title,
+      checked: command.checked(),
+      action: () => runCommand(item),
+      ...(keys ? { accelerator: keys } : {}),
+    });
+  }
   return NativeItem.new({
-    text: commandById(item)?.title ?? item,
+    text: command?.title ?? item,
     action: () => runCommand(item),
     ...(keys ? { accelerator: keys } : {}),
   });
@@ -74,5 +92,8 @@ export function startMacMenu() {
   run(show);
   useShortcuts.subscribe(({ rules }, before) => {
     if (rules !== before.rules) run(show);
+  });
+  useSettings.subscribe(({ values }, before) => {
+    if (values["files.autoSave"] !== before.values["files.autoSave"]) run(show);
   });
 }
