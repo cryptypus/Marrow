@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, expect } from "vitest";
 
@@ -23,8 +23,12 @@ it("restores a split terminal and a second tab on project restart", async () => 
 
   const projects = join(first.dataDir, "projects");
   await until(() => {
-    const dir = readdirSync(projects)[0]!;
-    const saved = JSON.parse(readFileSync(join(projects, dir, "state.json"), "utf8")) as {
+    if (!existsSync(projects)) return undefined;
+    const dir = readdirSync(projects)[0];
+    if (!dir) return undefined;
+    const stateFile = join(projects, dir, "state.json");
+    if (!existsSync(stateFile)) return undefined;
+    const saved = JSON.parse(readFileSync(stateFile, "utf8")) as {
       terminals?: { tabs: { panes: number[] }[] };
     };
     return saved.terminals?.tabs.map((tab) => tab.panes.length);

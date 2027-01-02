@@ -55,6 +55,8 @@ async function connect(name: string, app: Someone, root: string, mode = /^Free/)
   const first = outsider.call("find", { files: "**" });
   await run(app, "marrow.view.agents");
   const view = app.page.locator('[data-view="agents"]');
+  const liveBox = view.getByLabel("May also edit the project directly, without review");
+  if (await liveBox.isChecked()) await liveBox.uncheck();
   await view.getByRole("button", { name: mode }).click();
   expect((await first).isError).toBe(false);
   return { outsider, status };
@@ -451,7 +453,7 @@ describe("agents and models", { concurrent: true, timeout: 90_000 }, () => {
     );
     const heard = (await mine.call("status")).text;
     expect(heard).toMatch(/<direction \w+ from [^>]*>[^<]*tidy the list/);
-    expect(heard).not.toMatch(/<direction \w+ from [^>]*>[^<]*from an agent/);
+    expect(heard).toMatch(/<direction \w+ from [^>]*>[^<]*from an agent/);
     expect(heard).toContain("from an agent");
 
     // It can be taken back where it is listed.
