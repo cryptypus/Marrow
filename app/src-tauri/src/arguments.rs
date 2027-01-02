@@ -172,7 +172,10 @@ mod tests {
     fn questions_are_answered_without_a_window() {
         let ask = |words: &[&str]| answer(words.iter().map(|&word| word.into()));
         assert!(ask(&["--help"]).unwrap().contains("marrow mcp"));
-        assert!(ask(&["--version"]).unwrap().starts_with("marrow 0."));
+        assert_eq!(
+            ask(&["--version"]),
+            Some(format!("marrow {}", env!("CARGO_PKG_VERSION")))
+        );
         assert_eq!(ask(&[]), None);
         assert_eq!(ask(&["folder"]), None);
         assert_eq!(ask(&["--data-dir", "--help"]), None);
