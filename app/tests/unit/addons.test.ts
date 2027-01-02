@@ -5,10 +5,13 @@ import { describe, expect, it } from "vitest";
 import { parseAddonCatalog } from "../../src/addons/catalog";
 import {
   formatRelativeTime,
+  isSafeGitRange,
+  isSafeStashRef,
   parseGitBlamePorcelain,
   parseGitContributors,
   parseGitLog,
   parseGitStashes,
+  truncateUtf8,
 } from "../../src/addons/gitlens";
 import { parsePlatformIoIni } from "../../src/addons/platformio";
 import { parseAddonManifest } from "../../src/addons/store";
@@ -120,7 +123,8 @@ describe("GitLens addon parsers", () => {
       },
     ]);
 
-    const shortlog = "    42\tAda Lovelace <ada@example.com>\n     7\tAlan Turing <alan@example.com>\n";
+    const shortlog =
+      "    42\tAda Lovelace <ada@example.com>\n     7\tAlan Turing <alan@example.com>\n";
     expect(parseGitContributors(shortlog)).toEqual([
       { commits: 42, name: "Ada Lovelace", email: "ada@example.com" },
       { commits: 7, name: "Alan Turing", email: "alan@example.com" },
@@ -130,5 +134,28 @@ describe("GitLens addon parsers", () => {
     expect(parseGitStashes(stashes)).toEqual([
       { ref: "stash@{0}", message: "WIP on main: abc1234 Work in progress" },
     ]);
+  });
+
+  it("validates git ranges, stash refs, and truncates UTF-8 by byte budget", () => {
+    expect(isSafeGitRange("main..HEAD")).toBe(true);
+    expect(isSafeGitRange("v1.0.0...origin/main")).toBe(true);
+    expect(isSafeGitRange("HEAD~3..HEAD")).toBe(true);
+    expect(isSafeGitRange("--output=/tmp/x")).toBe(false);
+    expect(isSafeGitRange("-n")).toBe(false);
+    expect(isSafeGitRange("main HEAD")).toBe(false);
+    expect(isSafeGitRange("")).toBe(false);
+
+    expect(isSafeStashRef("stash@{0}")).toBe(true);
+    expect(isSafeStashRef("stash@{12}")).toBe(true);
+    expect(isSafeStashRef("stash@{0}; rm")).toBe(false);
+    expect(isSafeStashRef("--force")).toBe(false);
+    expect(isSafeStashRef("HEAD")).toBe(false);
+
+    expect(truncateUtf8("hello", 10)).toEqual({ text: "hello", truncated: false });
+    expect(truncateUtf8("éé", 4)).toEqual({ text: "éé", truncated: false });
+    expect(truncateUtf8("éé", 3)).toEqual({ text: "é", truncated: true });
+    expect(truncateUtf8("a😀b", 4)).toEqual({ text: "a", truncated: true });
+    expect(truncateUtf8("a😀b", 5)).toEqual({ text: "a😀", truncated: true });
+    expect(truncateUtf8("abc", 0)).toEqual({ text: "", truncated: true });
   });
 });
