@@ -79,19 +79,21 @@ export function WorkflowsView({ tools }: ViewProps) {
       <div className="space-y-1.5 border-b border-border p-3">
         <button
           type="button"
-          className="button w-full justify-center"
+          className="button button-primary w-full justify-center text-xs"
           disabled={!root}
           onClick={() => runCommand("marrow.workflows.atlas")}
         >
-          <Workflow size={14} /> Open Project Atlas
+          <Workflow size={14} className="flex-none" />
+          <span>Open Project Atlas</span>
         </button>
         <button
           type="button"
-          className="icon-button h-7 w-full justify-center border border-border text-xs"
+          className="button w-full justify-center text-xs"
           disabled={!root}
           onClick={() => runCommand("marrow.workflows.new")}
         >
-          <Plus size={13} /> New .workflow.json
+          <Plus size={13} className="flex-none" />
+          <span>New .workflow.json</span>
         </button>
       </div>
 

@@ -10,8 +10,10 @@ import {
   isWorkflowFile,
   parseWorkflowDocument,
   removeWorkflowEdge,
+  removeWorkflowLayer,
   removeWorkflowNode,
   serializeWorkflowDocument,
+  updateWorkflowLayer,
   updateWorkflowNode,
 } from "../../src/workflows/model";
 
@@ -35,15 +37,22 @@ describe("Workflow files (.workflow.json)", () => {
       line: 42,
     });
     doc = added.doc;
-    doc = updateWorkflowNode(doc, added.id, { label: "Publish Release" });
+    doc = updateWorkflowNode(doc, added.id, { label: "Publish Release", color: "var(--peer-0)" });
+    doc = updateWorkflowLayer(doc, doc.layers[2]!.id, { tagColor: "var(--peer-1)" });
     doc = addWorkflowEdge(doc, "node_2", added.id, "triggers");
     expect(doc.edges.some((e) => e.from === "node_2" && e.to === added.id)).toBe(true);
 
     const roundTrip = parseWorkflowDocument(serializeWorkflowDocument(doc));
     expect(roundTrip.name).toBe("Release Flow");
     expect(roundTrip.layers).toHaveLength(3);
+    expect(roundTrip.layers[2]?.tagColor).toBe("var(--peer-1)");
+    expect(roundTrip.nodes.find((n) => n.id === added.id)?.color).toBe("var(--peer-0)");
     expect(roundTrip.nodes.find((n) => n.id === added.id)?.file).toBe("scripts/release.ts");
     expect(roundTrip.nodes.find((n) => n.id === added.id)?.line).toBe(42);
+
+    const mergedLayer = removeWorkflowLayer(roundTrip, roundTrip.layers[2]!.id);
+    expect(mergedLayer.layers).toHaveLength(2);
+    expect(mergedLayer.nodes.find((n) => n.id === added.id)?.layerId).toBe(mergedLayer.layers[0]!.id);
 
     const unlinked = removeWorkflowEdge(roundTrip, "node_2", added.id);
     expect(unlinked.edges.some((e) => e.to === added.id)).toBe(false);

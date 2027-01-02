@@ -20,6 +20,7 @@ export interface WorkflowLayer {
   title: string;
   subtitle: string;
   color: string;
+  tagColor?: string | undefined;
 }
 
 export interface WorkflowNode {
@@ -27,6 +28,7 @@ export interface WorkflowNode {
   layerId: string;
   label: string;
   description: string;
+  color?: string | undefined;
   dir?: string | undefined;
   file?: string | undefined;
   line?: number | undefined;
@@ -142,6 +144,7 @@ export function parseWorkflowDocument(raw: string): WorkflowDocument {
       title: typeof l.title === "string" && l.title ? l.title : `Layer ${idx + 1}`,
       subtitle: typeof l.subtitle === "string" ? l.subtitle : "",
       color: typeof l.color === "string" && l.color ? l.color : LAYER_COLORS[idx % LAYER_COLORS.length]!,
+      tagColor: typeof l.tagColor === "string" && l.tagColor ? l.tagColor : undefined,
     };
   });
 
@@ -157,6 +160,7 @@ export function parseWorkflowDocument(raw: string): WorkflowDocument {
       layerId: typeof n.layerId === "string" && n.layerId ? n.layerId : fallbackLayerId,
       label: typeof n.label === "string" && n.label ? n.label : `Node ${idx + 1}`,
       description: typeof n.description === "string" ? n.description : "",
+      color: typeof n.color === "string" && n.color ? n.color : undefined,
       dir: typeof n.dir === "string" ? n.dir : undefined,
       file: typeof n.file === "string" ? n.file : undefined,
       line: typeof n.line === "number" && Number.isFinite(n.line) ? n.line : undefined,
@@ -282,5 +286,39 @@ export function removeWorkflowEdge(doc: WorkflowDocument, from: string, to: stri
   return {
     ...doc,
     edges: doc.edges.filter((e) => !(e.from === from && e.to === to)),
+  };
+}
+
+export function updateWorkflowEdge(
+  doc: WorkflowDocument,
+  from: string,
+  to: string,
+  patch: Partial<Pick<WorkflowEdge, "label" | "kind">>,
+): WorkflowDocument {
+  return {
+    ...doc,
+    edges: doc.edges.map((e) => (e.from === from && e.to === to ? { ...e, ...patch } : e)),
+  };
+}
+
+export function updateWorkflowLayer(
+  doc: WorkflowDocument,
+  id: string,
+  patch: Partial<Omit<WorkflowLayer, "id">>,
+): WorkflowDocument {
+  return {
+    ...doc,
+    layers: doc.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)),
+  };
+}
+
+export function removeWorkflowLayer(doc: WorkflowDocument, id: string): WorkflowDocument {
+  if (doc.layers.length <= 1) return doc;
+  const remaining = doc.layers.filter((l) => l.id !== id);
+  const fallbackId = remaining[0]!.id;
+  return {
+    ...doc,
+    layers: remaining,
+    nodes: doc.nodes.map((n) => (n.layerId === id ? { ...n, layerId: fallbackId } : n)),
   };
 }
