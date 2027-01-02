@@ -5,7 +5,10 @@
 use std::{
     borrow::Cow,
     path::Path,
-    sync::{Arc, Once, atomic::{AtomicBool, Ordering}},
+    sync::{
+        Arc, Once,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use rmcp::{

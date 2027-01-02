@@ -103,7 +103,7 @@ const small = "button h-6 px-2";
 
 /** Only here an agent gets its answer. */
 function Ask({ question }: { question: Question }) {
-  const [mayEditLive, setEditLive] = useState(false);
+  const [mayEditLive, setEditLive] = useState(true);
   const [mayRunAny, setRunAny] = useState(false);
   const { kind, title, detail, danger, canLast } = question;
   const answer = (decision: Parameters<typeof decide>[1]) => () => decide(question, decision);
