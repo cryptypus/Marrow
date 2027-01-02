@@ -14,13 +14,85 @@ use super::{digest_hex, strip_path_components};
 /// Maximum decompressed bytes extracted from a single toolchain archive (1 GiB).
 const MAX_EXTRACT_BYTES: u64 = 1024 * 1024 * 1024;
 
+/// Returns true if `text` is a valid 64-character hex SHA-256 digest.
+pub fn is_valid_sha256_hex(text: &str) -> bool {
+    let trimmed = text.trim();
+    trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Extracts a 64-hex SHA-256 digest from standard checksum files:
+/// - bare `<hash>`
+/// - GNU `sha256sum`: `<hash>  <filename>` or `<hash> *<filename>`
+/// - BSD: `SHA256 (<filename>) = <hash>`
+///
+/// When `filename` is provided, lines matching that file are preferred.
+pub fn parse_sha256_text(text: &str, filename: Option<&str>) -> Option<String> {
+    let target = filename.map(|f| f.trim().trim_start_matches("./"));
+    let mut first_bare: Option<String> = None;
+
+    for raw_line in text.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        // BSD format: SHA256 (file) = <hash>
+        if let Some(rest) = line
+            .strip_prefix("SHA256")
+            .or_else(|| line.strip_prefix("sha256"))
+            && let Some((lhs, rhs)) = rest.split_once('=')
+        {
+            let hash = rhs.trim();
+            if is_valid_sha256_hex(hash) {
+                let file = lhs
+                    .trim()
+                    .trim_start_matches('(')
+                    .trim_end_matches(')')
+                    .trim()
+                    .trim_start_matches("./");
+                if target.is_none_or(|t| file == t || file.ends_with(&format!("/{t}"))) {
+                    return Some(hash.to_ascii_lowercase());
+                }
+            }
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(first) = parts.next() else {
+            continue;
+        };
+        if !is_valid_sha256_hex(first) {
+            continue;
+        }
+        match parts.next() {
+            Some(file_token) => {
+                let file = file_token.trim_start_matches('*').trim_start_matches("./");
+                if target.is_none_or(|t| file == t || file.ends_with(&format!("/{t}"))) {
+                    return Some(first.to_ascii_lowercase());
+                }
+            }
+            None => {
+                if first_bare.is_none() {
+                    first_bare = Some(first.to_ascii_lowercase());
+                }
+            }
+        }
+    }
+    first_bare
+}
+
 /// Verifies downloaded bytes against an expected hex SHA-256 digest.
 pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<()> {
-    let actual = digest_hex(bytes);
-    if !actual.eq_ignore_ascii_case(expected_hex.trim()) {
+    let trimmed = expected_hex.trim();
+    if !is_valid_sha256_hex(trimmed) {
         return Err(Error::new(
             ErrorCode::NoPermissions,
-            format!("Checksum mismatch (expected {expected_hex}, got {actual})"),
+            format!("Invalid expected SHA-256 digest: '{trimmed}'"),
+        ));
+    }
+    let actual = digest_hex(bytes);
+    if !actual.eq_ignore_ascii_case(trimmed) {
+        return Err(Error::new(
+            ErrorCode::NoPermissions,
+            format!("Checksum mismatch (expected {trimmed}, got {actual})"),
         ));
     }
     Ok(())

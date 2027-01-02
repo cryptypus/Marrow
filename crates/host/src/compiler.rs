@@ -2,7 +2,9 @@
 //! checksum verification, progress/cancellation/recovery, and hello-world smoke-test verification.
 
 mod archive;
-pub use archive::{extract_tar_gz_safe, extract_zip_safe, verify_sha256};
+pub use archive::{
+    extract_tar_gz_safe, extract_zip_safe, is_valid_sha256_hex, parse_sha256_text, verify_sha256,
+};
 
 use std::{
     collections::HashMap,
@@ -131,9 +133,44 @@ pub fn toolchains_dir() -> PathBuf {
     platform::home().join(".marrow").join("toolchains")
 }
 
+/// All per-user toolchain bin directories that Marrow manages or probes.
+pub fn toolchain_bin_dirs() -> Vec<PathBuf> {
+    let base = toolchains_dir();
+    let home = platform::home();
+    let mut dirs = vec![
+        base.join("node"),
+        base.join("node").join("bin"),
+        base.join("node").join("node_modules").join(".bin"),
+        base.join("go").join("bin"),
+        base.join("java").join("bin"),
+        base.join("dotnet"),
+        base.join("python").join("bin"),
+        base.join("uv"),
+        base.join("llvm").join("bin"),
+        home.join(".cargo").join("bin"),
+        home.join("go").join("bin"),
+        home.join(".local").join("bin"),
+        home.join(".dotnet"),
+        home.join(".dotnet").join("tools"),
+    ];
+    dirs.extend(platform::llvm_folders());
+    dirs
+}
+
+/// Adds existing toolchain bin directories to Marrow's live session `PATH` and persists them into
+/// the user's OS `PATH` so newly installed compilers work immediately in every terminal.
+pub fn register_toolchain_paths() -> Vec<PathBuf> {
+    let dirs = toolchain_bin_dirs();
+    let _ = platform::prepend_to_session_path(&dirs);
+    let existing: Vec<PathBuf> = dirs.into_iter().filter(|d| d.is_dir()).collect();
+    platform::add_to_user_path(&existing).unwrap_or_default()
+}
+
 /// Inspects `project_root`, detects required languages and versions from project files, checks
 /// installed compilers, language servers, and formatters, and builds a single-approval plan.
 pub fn detect_project_toolchains(project_root: &Path) -> Result<ProjectToolchainReport> {
+    // Make sure any previously installed Marrow toolchains are already on the live PATH.
+    let _ = platform::prepend_to_session_path(&toolchain_bin_dirs());
     let mut detected = Vec::new();
     let specs = all_language_specs();
 
@@ -274,6 +311,9 @@ pub fn execute_install_plan(
         }
         match result {
             Ok(()) => {
+                // Immediately expose newly installed tools on PATH so dependent steps (e.g. npm
+                // after node, gopls after go, smoke tests) and terminals find them right away.
+                let _ = platform::prepend_to_session_path(&toolchain_bin_dirs());
                 progress(InstallProgress::Step {
                     item_id: item.id.clone(),
                     tool: item.tool.clone(),
@@ -299,6 +339,11 @@ pub fn execute_install_plan(
         }
     }
 
+    // Persist all installed toolchain bin directories directly to the user's OS PATH.
+    if !installed.is_empty() && !cancel.load(Ordering::Relaxed) {
+        let _ = register_toolchain_paths();
+    }
+
     // Smoke-test every language we installed tools for so the user knows it actually compiles/runs!
     for lang in languages_touched {
         if cancel.load(Ordering::Relaxed) {
@@ -320,23 +365,196 @@ pub fn execute_install_plan(
     Ok(())
 }
 
+fn item_already_satisfied(item: &InstallItem) -> bool {
+    let names: &[&str] = match item.id.as_str() {
+        "c-lsp" => &["clangd"],
+        "c-fmt" => &["clang-format"],
+        "go-fmt" => &["gofmt"],
+        "csharp-fmt" => &["dotnet"],
+        "rust-lsp" => &["rust-analyzer"],
+        "rust-fmt" => &["rustfmt"],
+        _ => return false,
+    };
+    names
+        .iter()
+        .any(|name| resolve_tool_program(name).is_some())
+}
+
+fn toolchain_command_env() -> HashMap<String, String> {
+    let base = toolchains_dir();
+    let mut env = HashMap::new();
+    let go_bin = base.join("go").join("bin");
+    let py_bin = base.join("python").join("bin");
+    let _ = fs::create_dir_all(&go_bin);
+    let _ = fs::create_dir_all(&py_bin);
+    env.insert("GOBIN".to_owned(), go_bin.to_string_lossy().into_owned());
+    env.insert(
+        "UV_PYTHON_BIN_DIR".to_owned(),
+        py_bin.to_string_lossy().into_owned(),
+    );
+    env.insert(
+        "UV_TOOL_BIN_DIR".to_owned(),
+        py_bin.to_string_lossy().into_owned(),
+    );
+    env
+}
+
+fn bootstrap_uv(cancel: &Arc<AtomicBool>, progress: &impl Fn(InstallProgress)) -> Result<PathBuf> {
+    if let Some(found) = resolve_tool_program("uv") {
+        return Ok(found);
+    }
+    let (target, format) = platform::uv_archive_target();
+    let url =
+        format!("https://github.com/astral-sh/uv/releases/latest/download/uv-{target}.{format}");
+    let install_dir = toolchains_dir().join("uv");
+    let item = InstallItem {
+        id: "uv-bootstrap".to_owned(),
+        language: "python".to_owned(),
+        role: "compiler".to_owned(),
+        tool: "uv".to_owned(),
+        version: "latest".to_owned(),
+        source_label: "Official Astral uv release".to_owned(),
+        source_url: url.clone(),
+        estimated_size_mb: 15,
+        install_dir: install_dir.to_string_lossy().into_owned(),
+        requires_admin: false,
+        strategy: InstallStrategy::Archive {
+            url,
+            sha256: None,
+            format: format.to_owned(),
+            // Windows zip has uv.exe at root; Unix tar.gz has uv-<target>/uv
+            strip_components: if platform::IS_WINDOWS { 0 } else { 1 },
+        },
+    };
+    run_install_item(&item, cancel, progress)?;
+    let _ = platform::prepend_to_session_path(&toolchain_bin_dirs());
+    resolve_tool_program("uv").ok_or_else(|| {
+        Error::new(
+            ErrorCode::NotFound,
+            "Bootstrapped uv, but could not locate uv executable in ~/.marrow/toolchains/uv",
+        )
+    })
+}
+
+fn bootstrap_rustup(
+    channel: &str,
+    cancel: &Arc<AtomicBool>,
+    progress: &impl Fn(InstallProgress),
+) -> Result<PathBuf> {
+    if let Some(found) = resolve_tool_program("rustup") {
+        return Ok(found);
+    }
+    let url = platform::rustup_init_url();
+    let staging = toolchains_dir().join(".staging-rustup-init");
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging)?;
+    let installer_name = if platform::IS_WINDOWS {
+        "rustup-init.exe"
+    } else {
+        "rustup-init.sh"
+    };
+    let installer_path = staging.join(installer_name);
+    progress(InstallProgress::Step {
+        item_id: "rust-compiler".to_owned(),
+        tool: "rustup-init".to_owned(),
+        stage: "downloading".to_owned(),
+        percent: 30,
+        detail: format!("Downloading rustup-init from {url}"),
+    });
+    if let Err(err) = download_file(url, &installer_path) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(err);
+    }
+    if cancel.load(Ordering::Relaxed) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(Error::unknown("Cancelled"));
+    }
+    progress(InstallProgress::Step {
+        item_id: "rust-compiler".to_owned(),
+        tool: "rustup-init".to_owned(),
+        stage: "installing".to_owned(),
+        percent: 60,
+        detail: format!("Installing Rust ({channel}) via rustup-init"),
+    });
+    let out = if platform::IS_WINDOWS {
+        process::run(&process::Run {
+            program: installer_path.to_string_lossy().into_owned(),
+            args: vec![
+                "-y".to_owned(),
+                "--no-modify-path".to_owned(),
+                "--default-toolchain".to_owned(),
+                channel.to_owned(),
+            ],
+            cwd: platform::home(),
+            env: HashMap::new(),
+            input: None,
+        })
+    } else {
+        let _ = platform::set_executable(&installer_path, true);
+        process::run(&process::Run {
+            program: "sh".to_owned(),
+            args: vec![
+                installer_path.to_string_lossy().into_owned(),
+                "-y".to_owned(),
+                "--no-modify-path".to_owned(),
+                "--default-toolchain".to_owned(),
+                channel.to_owned(),
+            ],
+            cwd: platform::home(),
+            env: HashMap::new(),
+            input: None,
+        })
+    };
+    let _ = fs::remove_dir_all(&staging);
+    let out = out?;
+    if out.code != Some(0) {
+        return Err(Error::unknown(format!(
+            "rustup-init failed with {:?}: {}",
+            out.code,
+            out.stderr.trim()
+        )));
+    }
+    let _ = platform::prepend_to_session_path(&toolchain_bin_dirs());
+    resolve_tool_program("rustup").ok_or_else(|| {
+        Error::new(
+            ErrorCode::NotFound,
+            "rustup-init succeeded, but rustup was not found in ~/.cargo/bin",
+        )
+    })
+}
+
 fn run_install_item(
     item: &InstallItem,
     cancel: &Arc<AtomicBool>,
     progress: &impl Fn(InstallProgress),
 ) -> Result<()> {
+    if item_already_satisfied(item) {
+        return Ok(());
+    }
     match &item.strategy {
         InstallStrategy::ManualNote { command } => Err(Error::new(
             ErrorCode::Unknown,
             format!("Run `{command}` to complete installation on this OS"),
         )),
         InstallStrategy::Command { program, args } => {
-            let resolved = resolve_tool_program(program).ok_or_else(|| {
-                Error::new(
-                    ErrorCode::NotFound,
-                    format!("Required installer `{program}` was not found on PATH"),
-                )
-            })?;
+            let resolved = match resolve_tool_program(program) {
+                Some(found) => found,
+                None if program == "uv" => bootstrap_uv(cancel, progress)?,
+                None if program == "rustup" => {
+                    let channel = args
+                        .get(2)
+                        .filter(|_| args.first().map(String::as_str) == Some("toolchain"))
+                        .map(String::as_str)
+                        .unwrap_or("stable");
+                    bootstrap_rustup(channel, cancel, progress)?
+                }
+                None => {
+                    return Err(Error::new(
+                        ErrorCode::NotFound,
+                        format!("Required installer `{program}` was not found on PATH"),
+                    ));
+                }
+            };
             progress(InstallProgress::Step {
                 item_id: item.id.clone(),
                 tool: item.tool.clone(),
@@ -348,7 +566,7 @@ fn run_install_item(
                 program: resolved.to_string_lossy().into_owned(),
                 args: args.clone(),
                 cwd: platform::home(),
-                env: HashMap::new(),
+                env: toolchain_command_env(),
                 input: None,
             })?;
             if cancel.load(Ordering::Relaxed) {
@@ -398,8 +616,9 @@ fn run_install_item(
             let _ = fs::remove_dir_all(&staging);
             fs::create_dir_all(&staging)?;
 
+            let (download_url, resolved_sha) = resolve_archive_source(url, sha256.as_deref())?;
             let archive_path = staging.join(format!("download.{format}"));
-            let download_res = download_file(url, &archive_path);
+            let download_res = download_file(&download_url, &archive_path);
             if let Err(err) = download_res {
                 let _ = fs::remove_dir_all(&staging);
                 return Err(err);
@@ -410,12 +629,14 @@ fn run_install_item(
             }
 
             let bytes = fs::read(&archive_path)?;
-            let expected_sha = sha256.clone().or_else(|| fetch_official_sha256(url));
+            let expected_sha = resolved_sha.or_else(|| fetch_official_sha256(&download_url));
             let Some(expected) = expected_sha.as_deref() else {
                 let _ = fs::remove_dir_all(&staging);
                 return Err(Error::new(
                     ErrorCode::NoPermissions,
-                    "Could not verify SHA-256 checksum for downloaded archive",
+                    format!(
+                        "Could not verify SHA-256 checksum for downloaded archive ({download_url})"
+                    ),
                 ));
             };
             progress(InstallProgress::Step {
@@ -463,41 +684,116 @@ fn run_install_item(
     }
 }
 
-/// Fetches the official published SHA-256 digest for known vendor release URLs.
-fn fetch_official_sha256(url: &str) -> Option<String> {
-    let curl = platform::find_program("curl")?;
-    if let Some((base, file)) = url.rsplit_once('/')
-        && url.starts_with("https://nodejs.org/dist/")
-    {
-        let out = process::run(&process::Run {
-            program: curl.to_string_lossy().into_owned(),
-            args: vec!["-fsSL".to_owned(), format!("{base}/SHASUMS256.txt")],
-            cwd: platform::home(),
-            env: HashMap::new(),
-            input: None,
-        })
-        .ok()?;
-        if out.code == Some(0) {
-            return out.stdout.lines().find_map(|line| {
-                let mut parts = line.split_whitespace();
-                let sum = parts.next()?;
-                let name = parts.next()?;
-                (name == file && sum.len() == 64).then(|| sum.to_owned())
-            });
+fn http_get_bytes(url: &str) -> Result<Vec<u8>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let client = reqwest::Client::builder()
+            .user_agent("marrow-toolchain-installer")
+            .timeout(std::time::Duration::from_secs(300))
+            .build()
+            .map_err(|err| Error::unknown(format!("HTTP client error: {err}")))?;
+        let response = client
+            .get(url)
+            .send()
+            .await
+            .map_err(|err| Error::unknown(format!("Download from {url} failed: {err}")))?;
+        if !response.status().is_success() {
+            return Err(Error::unknown(format!(
+                "Download from {url} failed with HTTP {}",
+                response.status()
+            )));
+        }
+        response
+            .bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|err| Error::unknown(format!("Reading response from {url} failed: {err}")))
+    })
+}
+
+fn http_get_text(url: &str) -> Option<String> {
+    http_get_bytes(url)
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+}
+
+/// Resolves dynamic official API URLs (such as Adoptium Temurin) into the exact archive URL and
+/// its official SHA-256 digest so download and checksum always match the same artifact.
+fn resolve_archive_source(url: &str, preset_sha: Option<&str>) -> Result<(String, Option<String>)> {
+    if let Some(sha) = preset_sha.filter(|s| is_valid_sha256_hex(s)) {
+        return Ok((url.to_owned(), Some(sha.trim().to_ascii_lowercase())));
+    }
+    if url.starts_with("https://api.adoptium.net/v3/assets/latest/") {
+        let text = http_get_text(url).ok_or_else(|| {
+            Error::unknown(format!(
+                "Failed to query Adoptium release metadata at {url}"
+            ))
+        })?;
+        return parse_adoptium_asset(&text).ok_or_else(|| {
+            Error::new(
+                ErrorCode::NoPermissions,
+                "Could not find official Adoptium package URL and SHA-256 checksum",
+            )
+        });
+    }
+    Ok((url.to_owned(), None))
+}
+
+fn parse_adoptium_asset(json_text: &str) -> Option<(String, Option<String>)> {
+    let value: serde_json::Value = serde_json::from_str(json_text).ok()?;
+    let entries = value.as_array()?;
+    for entry in entries {
+        let pkg = entry.get("binary")?.get("package")?;
+        let link = pkg.get("link")?.as_str()?;
+        let checksum = pkg.get("checksum")?.as_str()?;
+        if link.starts_with("https://") && is_valid_sha256_hex(checksum) {
+            return Some((link.to_owned(), Some(checksum.to_ascii_lowercase())));
         }
     }
+    None
+}
+
+fn parse_go_dl_json(json_text: &str, filename: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(json_text).ok()?;
+    for release in value.as_array()? {
+        if let Some(files) = release.get("files").and_then(|f| f.as_array()) {
+            for file in files {
+                if file.get("filename").and_then(|f| f.as_str()) == Some(filename)
+                    && let Some(sum) = file.get("sha256").and_then(|s| s.as_str())
+                    && is_valid_sha256_hex(sum)
+                {
+                    return Some(sum.to_ascii_lowercase());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Fetches the official published SHA-256 digest for known vendor release URLs.
+fn fetch_official_sha256(url: &str) -> Option<String> {
+    let (base, file) = url.rsplit_once('/')?;
+    if url.starts_with("https://nodejs.org/dist/") {
+        let text = http_get_text(&format!("{base}/SHASUMS256.txt"))?;
+        return parse_sha256_text(&text, Some(file));
+    }
     if url.starts_with("https://go.dev/dl/") {
-        let out = process::run(&process::Run {
-            program: curl.to_string_lossy().into_owned(),
-            args: vec!["-fsSL".to_owned(), format!("{url}.sha256")],
-            cwd: platform::home(),
-            env: HashMap::new(),
-            input: None,
-        })
-        .ok()?;
-        let sum = out.stdout.trim();
-        if out.code == Some(0) && sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return Some(sum.to_owned());
+        if let Some(text) = http_get_text(&format!("{url}.sha256"))
+            && let Some(sum) = parse_sha256_text(&text, Some(file))
+        {
+            return Some(sum);
+        }
+        let json = http_get_text("https://go.dev/dl/?mode=json&include=all")?;
+        return parse_go_dl_json(&json, file);
+    }
+    // Standard sidecar checksum files (Astral uv on GitHub, Eclipse JDT LS, etc.)
+    for suffix in [".sha256", ".sha256sum", ".sha256.txt"] {
+        if let Some(text) = http_get_text(&format!("{url}{suffix}"))
+            && let Some(sum) = parse_sha256_text(&text, Some(file))
+        {
+            return Some(sum);
         }
     }
     None
@@ -512,29 +808,8 @@ fn strip_path_components(path: &str, strip: usize) -> String {
 }
 
 fn download_file(url: &str, dest: &Path) -> Result<()> {
-    let curl = platform::find_program("curl").ok_or_else(|| {
-        Error::unknown("curl is required to download official toolchain archives")
-    })?;
-    let out = process::run(&process::Run {
-        program: curl.to_string_lossy().into_owned(),
-        args: vec![
-            "-fsSL".to_owned(),
-            "--retry".to_owned(),
-            "2".to_owned(),
-            "-o".to_owned(),
-            dest.to_string_lossy().into_owned(),
-            url.to_owned(),
-        ],
-        cwd: platform::home(),
-        env: HashMap::new(),
-        input: None,
-    })?;
-    if out.code != Some(0) {
-        return Err(Error::new(
-            ErrorCode::Unknown,
-            format!("Download from {url} failed: {}", out.stderr.trim()),
-        ));
-    }
+    let bytes = http_get_bytes(url)?;
+    fs::write(dest, bytes)?;
     Ok(())
 }
 
@@ -995,14 +1270,33 @@ fn all_language_specs() -> &'static [LanguageSpec] {
                 estimated_size_mb: 40,
                 install_dir: dir.join("llvm").to_string_lossy().into_owned(),
                 requires_admin: false,
-                strategy: InstallStrategy::ManualNote {
-                    command: if platform::IS_WINDOWS {
-                        "winget install LLVM.LLVM".to_owned()
-                    } else if platform::IS_MACOS {
-                        "brew install llvm".to_owned()
-                    } else {
-                        "sudo apt install clangd".to_owned()
-                    },
+                strategy: if platform::IS_WINDOWS {
+                    InstallStrategy::Command {
+                        program: "winget".to_owned(),
+                        args: vec![
+                            "install".to_owned(),
+                            "--id".to_owned(),
+                            "LLVM.LLVM".to_owned(),
+                            "--scope".to_owned(),
+                            "user".to_owned(),
+                            "--accept-package-agreements".to_owned(),
+                            "--accept-source-agreements".to_owned(),
+                            "--silent".to_owned(),
+                        ],
+                    }
+                } else if platform::IS_MACOS && platform::find_program("brew").is_some() {
+                    InstallStrategy::Command {
+                        program: "brew".to_owned(),
+                        args: vec!["install".to_owned(), "llvm".to_owned()],
+                    }
+                } else {
+                    InstallStrategy::ManualNote {
+                        command: if platform::IS_MACOS {
+                            "brew install llvm".to_owned()
+                        } else {
+                            "sudo apt install clangd".to_owned()
+                        },
+                    }
                 },
             },
             plan_formatter: |dir| InstallItem {
@@ -1016,14 +1310,33 @@ fn all_language_specs() -> &'static [LanguageSpec] {
                 estimated_size_mb: 10,
                 install_dir: dir.join("llvm").to_string_lossy().into_owned(),
                 requires_admin: false,
-                strategy: InstallStrategy::ManualNote {
-                    command: if platform::IS_WINDOWS {
-                        "winget install LLVM.LLVM".to_owned()
-                    } else if platform::IS_MACOS {
-                        "brew install clang-format".to_owned()
-                    } else {
-                        "sudo apt install clang-format".to_owned()
-                    },
+                strategy: if platform::IS_WINDOWS {
+                    InstallStrategy::Command {
+                        program: "winget".to_owned(),
+                        args: vec![
+                            "install".to_owned(),
+                            "--id".to_owned(),
+                            "LLVM.LLVM".to_owned(),
+                            "--scope".to_owned(),
+                            "user".to_owned(),
+                            "--accept-package-agreements".to_owned(),
+                            "--accept-source-agreements".to_owned(),
+                            "--silent".to_owned(),
+                        ],
+                    }
+                } else if platform::IS_MACOS && platform::find_program("brew").is_some() {
+                    InstallStrategy::Command {
+                        program: "brew".to_owned(),
+                        args: vec!["install".to_owned(), "clang-format".to_owned()],
+                    }
+                } else {
+                    InstallStrategy::ManualNote {
+                        command: if platform::IS_MACOS {
+                            "brew install clang-format".to_owned()
+                        } else {
+                            "sudo apt install clang-format".to_owned()
+                        },
+                    }
                 },
             },
         },
@@ -1246,7 +1559,7 @@ fn plan_java_compiler(wanted: Option<&str>, dir: &Path) -> InstallItem {
         .unwrap_or("21");
     let (os, arch, format) = platform::java_archive_target();
     let url = format!(
-        "https://api.adoptium.net/v3/binary/latest/{feature}/ga/{os}/{arch}/jdk/hotspot/normal/eclipse"
+        "https://api.adoptium.net/v3/assets/latest/{feature}/hotspot?os={os}&architecture={arch}&image_type=jdk&vendor=eclipse"
     );
     InstallItem {
         id: "java-compiler".to_owned(),
@@ -1302,20 +1615,8 @@ fn resolve_tool_program(name: &str) -> Option<PathBuf> {
     if let Some(found) = platform::find_program(name) {
         return Some(found);
     }
-    // Also check Marrow's per-user toolchain bin folders.
-    let base = toolchains_dir();
-    let subdirs = [
-        "node",
-        "node/bin",
-        "node/node_modules/.bin",
-        "go/bin",
-        "java/bin",
-        "dotnet",
-        "python/bin",
-        "llvm/bin",
-    ];
-    for sub in subdirs {
-        let candidate = base.join(sub).join(name);
+    for dir in toolchain_bin_dirs() {
+        let candidate = dir.join(name);
         if let Some(found) = platform::find_program(&candidate.to_string_lossy()) {
             return Some(found);
         }
@@ -1683,5 +1984,46 @@ mod tests {
         let (ok, output) = run_smoke_test("rust");
         assert!(ok, "Rust smoke test failed: {output}");
         assert!(output.contains("marrow-ok"));
+    }
+
+    #[test]
+    fn parses_sha256_formats_and_vendor_metadata() {
+        let hash = "a".repeat(64);
+        let other = "b".repeat(64);
+        assert_eq!(
+            parse_sha256_text(&hash, None).as_deref(),
+            Some(hash.as_str())
+        );
+
+        // GNU SHASUMS256 with binary `*` prefix and `./` prefix
+        let gnu = format!("{other}  other.zip\n{hash} *./node-v22.14.0-win-x64.zip\n");
+        assert_eq!(
+            parse_sha256_text(&gnu, Some("node-v22.14.0-win-x64.zip")).as_deref(),
+            Some(hash.as_str())
+        );
+
+        // BSD format
+        let bsd = format!("SHA256 (uv-x86_64.zip) = {}\n", hash.to_ascii_uppercase());
+        assert_eq!(
+            parse_sha256_text(&bsd, Some("uv-x86_64.zip")).as_deref(),
+            Some(hash.as_str())
+        );
+
+        // Adoptium JSON
+        let adoptium = format!(
+            r#"[{{"binary":{{"package":{{"link":"https://github.com/adoptium/jdk21.zip","checksum":"{hash}"}}}}}}]"#
+        );
+        let (url, sum) = parse_adoptium_asset(&adoptium).unwrap();
+        assert_eq!(url, "https://github.com/adoptium/jdk21.zip");
+        assert_eq!(sum.as_deref(), Some(hash.as_str()));
+
+        // Go JSON
+        let go_json = format!(
+            r#"[{{"version":"go1.24.0","files":[{{"filename":"go1.24.0.windows-amd64.zip","sha256":"{hash}"}}]}}]"#
+        );
+        assert_eq!(
+            parse_go_dl_json(&go_json, "go1.24.0.windows-amd64.zip").as_deref(),
+            Some(hash.as_str())
+        );
     }
 }

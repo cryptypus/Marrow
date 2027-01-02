@@ -6,7 +6,7 @@ use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
     process::Command,
-    sync::OnceLock,
+    sync::{OnceLock, RwLock},
 };
 
 pub mod family;
@@ -35,7 +35,11 @@ pub fn exe_name(base: &str) -> String {
 
 pub fn node_archive_target() -> (&'static str, &'static str) {
     if IS_WINDOWS {
-        ("win-x64", "zip")
+        if IS_ARM64 {
+            ("win-arm64", "zip")
+        } else {
+            ("win-x64", "zip")
+        }
     } else if IS_MACOS {
         if IS_ARM64 {
             ("darwin-arm64", "tar.gz")
@@ -261,10 +265,45 @@ pub fn set_executable(path: &Path, executable: bool) -> crate::Result<()> {
     Ok(())
 }
 
+/// Official Astral `uv` release target triple and archive format.
+pub fn uv_archive_target() -> (&'static str, &'static str) {
+    if IS_WINDOWS {
+        if IS_ARM64 {
+            ("aarch64-pc-windows-msvc", "zip")
+        } else {
+            ("x86_64-pc-windows-msvc", "zip")
+        }
+    } else if IS_MACOS {
+        if IS_ARM64 {
+            ("aarch64-apple-darwin", "tar.gz")
+        } else {
+            ("x86_64-apple-darwin", "tar.gz")
+        }
+    } else if IS_ARM64 {
+        ("aarch64-unknown-linux-gnu", "tar.gz")
+    } else {
+        ("x86_64-unknown-linux-gnu", "tar.gz")
+    }
+}
+
+/// Official `rustup-init` download URL for this OS and architecture.
+pub fn rustup_init_url() -> &'static str {
+    if IS_WINDOWS {
+        if IS_ARM64 {
+            "https://win.rustup.rs/aarch64"
+        } else {
+            "https://win.rustup.rs/x86_64"
+        }
+    } else {
+        "https://sh.rustup.rs"
+    }
+}
+
 /// The environment programs should run with. An app started from the Dock or a Linux launcher
 /// does not get what the user's shell sets up, such as `PATH`, so it is asked for once.
-pub fn environment() -> &'static HashMap<String, String> {
-    static ENVIRONMENT: OnceLock<HashMap<String, String>> = OnceLock::new();
+/// Dynamically updated when Marrow installs toolchains and registers them on `PATH`.
+fn environment_store() -> &'static RwLock<HashMap<String, String>> {
+    static ENVIRONMENT: OnceLock<RwLock<HashMap<String, String>>> = OnceLock::new();
     ENVIRONMENT.get_or_init(|| {
         let mut variables: HashMap<String, String> = env::vars_os()
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
@@ -273,8 +312,184 @@ pub fn environment() -> &'static HashMap<String, String> {
         if cfg!(unix) && env::var_os("TERM").is_none() {
             variables.extend(login_environment().unwrap_or_default());
         }
-        variables
+        RwLock::new(variables)
     })
+}
+
+pub fn environment() -> HashMap<String, String> {
+    environment_store()
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+fn path_key(variables: &HashMap<String, String>) -> String {
+    variables
+        .keys()
+        .find(|key| {
+            if cfg!(windows) {
+                key.eq_ignore_ascii_case("PATH")
+            } else {
+                key.as_str() == "PATH"
+            }
+        })
+        .cloned()
+        .unwrap_or_else(|| "PATH".to_owned())
+}
+
+fn normalize_path_entry(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    let trimmed = text.trim().trim_end_matches(['/', '\\']);
+    if cfg!(windows) {
+        trimmed.to_ascii_lowercase()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Merges `dirs` into an existing `PATH` string, returning the new `PATH` and only the newly added
+/// directories (deduplicated, case-insensitive on Windows).
+pub fn merge_path_entries(existing: &str, dirs: &[PathBuf]) -> (String, Vec<PathBuf>) {
+    let mut current: Vec<PathBuf> = env::split_paths(existing)
+        .filter(|p| !p.as_os_str().is_empty())
+        .collect();
+    let mut seen: Vec<String> = current.iter().map(|p| normalize_path_entry(p)).collect();
+    let mut added = Vec::new();
+    for dir in dirs {
+        if dir.as_os_str().is_empty() {
+            continue;
+        }
+        let norm = normalize_path_entry(dir);
+        if norm.is_empty() || seen.iter().any(|s| s == &norm) {
+            continue;
+        }
+        seen.push(norm);
+        added.push(dir.clone());
+    }
+    if added.is_empty() {
+        return (existing.to_owned(), added);
+    }
+    // Prepend newly installed toolchain bins so Marrow-managed tools take effect immediately.
+    let mut combined = added.clone();
+    combined.append(&mut current);
+    let joined = env::join_paths(&combined)
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| {
+            let sep = if cfg!(windows) { ";" } else { ":" };
+            combined
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join(sep)
+        });
+    (joined, added)
+}
+
+/// Prepends `dirs` (that exist on disk) to Marrow's live session `PATH` so newly installed
+/// compilers, language servers, and formatters are immediately discoverable without restarting.
+pub fn prepend_to_session_path(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let existing_dirs: Vec<PathBuf> = dirs.iter().filter(|d| d.is_dir()).cloned().collect();
+    if existing_dirs.is_empty() {
+        return Vec::new();
+    }
+    let mut store = environment_store()
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let key = path_key(&store);
+    let current = store.get(&key).cloned().unwrap_or_default();
+    let (merged, added) = merge_path_entries(&current, &existing_dirs);
+    if !added.is_empty() {
+        store.insert(key, merged);
+    }
+    added
+}
+
+/// Persists `dirs` directly into the user's OS `PATH` (Windows User Environment registry or Unix
+/// shell startup files) idempotently, and also updates Marrow's live session `PATH`.
+pub fn add_to_user_path(dirs: &[PathBuf]) -> crate::Result<Vec<PathBuf>> {
+    let existing_dirs: Vec<PathBuf> = dirs.iter().filter(|d| d.is_dir()).cloned().collect();
+    if existing_dirs.is_empty() {
+        return Ok(Vec::new());
+    }
+    prepend_to_session_path(&existing_dirs);
+
+    #[cfg(windows)]
+    {
+        let read_out = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                "[Environment]::GetEnvironmentVariable('Path', 'User')",
+            ])
+            .output()
+            .map_err(|err| {
+                crate::Error::unknown(format!("Could not read Windows user PATH: {err}"))
+            })?;
+        let current = String::from_utf8_lossy(&read_out.stdout)
+            .trim_end_matches(['\r', '\n'])
+            .to_owned();
+        let (merged, added) = merge_path_entries(&current, &existing_dirs);
+        if added.is_empty() {
+            return Ok(Vec::new());
+        }
+        let escaped = merged.replace('\'', "''");
+        let write_out = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-Command",
+                &format!("[Environment]::SetEnvironmentVariable('Path', '{escaped}', 'User')"),
+            ])
+            .output()
+            .map_err(|err| {
+                crate::Error::unknown(format!("Could not update Windows user PATH: {err}"))
+            })?;
+        if !write_out.status.success() {
+            return Err(crate::Error::unknown(format!(
+                "Failed to update Windows user PATH: {}",
+                String::from_utf8_lossy(&write_out.stderr).trim()
+            )));
+        }
+        Ok(added)
+    }
+
+    #[cfg(not(windows))]
+    {
+        const START_MARK: &str = "# >>> marrow-toolchains >>>";
+        const END_MARK: &str = "# <<< marrow-toolchains <<<";
+        let home_dir = home();
+        let mut profiles = vec![home_dir.join(".profile")];
+        for candidate in [".zshrc", ".bashrc"] {
+            let path = home_dir.join(candidate);
+            if path.is_file() {
+                profiles.push(path);
+            }
+        }
+        let joined = existing_dirs
+            .iter()
+            .map(|p| p.to_string_lossy().replace('"', "\\\""))
+            .collect::<Vec<_>>()
+            .join(":");
+        let block = format!("{START_MARK}\nexport PATH=\"{joined}:$PATH\"\n{END_MARK}\n");
+        for profile in profiles {
+            let existing = std::fs::read_to_string(&profile).unwrap_or_default();
+            let updated = if let (Some(start), Some(end)) =
+                (existing.find(START_MARK), existing.find(END_MARK))
+                && end > start
+            {
+                let after = end + END_MARK.len();
+                let tail = existing[after..].trim_start_matches('\n');
+                format!("{}{block}{tail}", &existing[..start])
+            } else if existing.is_empty() || existing.ends_with('\n') {
+                format!("{existing}{block}")
+            } else {
+                format!("{existing}\n{block}")
+            };
+            std::fs::write(&profile, updated)?;
+        }
+        Ok(existing_dirs)
+    }
 }
 
 /// Runs the user's login shell and reads back its environment, giving up after ten seconds.
@@ -319,8 +534,11 @@ fn parse_environment(text: &str, mark: &str) -> Option<HashMap<String, String>> 
     )
 }
 
-fn variable(name: &str) -> Option<&'static String> {
-    environment()
+fn variable(name: &str) -> Option<String> {
+    let store = environment_store()
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    store
         .iter()
         .find(|(key, _)| {
             if cfg!(windows) {
@@ -329,29 +547,39 @@ fn variable(name: &str) -> Option<&'static String> {
                 *key == name
             }
         })
-        .map(|(_, value)| value)
+        .map(|(_, value)| value.clone())
 }
 
 /// Where LLVM's own installers put it.
 pub fn llvm_folders() -> Vec<PathBuf> {
     #[cfg(windows)]
-    let folders = [r"C:\Program Files\LLVM\bin"];
+    let mut folders = vec![PathBuf::from(r"C:\Program Files\LLVM\bin")];
+    #[cfg(windows)]
+    if let Some(local) = env::var_os("LOCALAPPDATA") {
+        folders.push(PathBuf::from(local).join("Programs/LLVM/bin"));
+    }
     #[cfg(target_os = "macos")]
-    let folders = [
+    let folders: Vec<PathBuf> = [
         "/Library/Developer/CommandLineTools/usr/bin",
         "/Applications/Xcode.app/Contents/Developer/usr/bin",
         "/opt/homebrew/opt/llvm/bin",
         "/usr/local/opt/llvm/bin",
-    ];
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect();
     #[cfg(all(unix, not(target_os = "macos")))]
-    let folders = [
+    let folders: Vec<PathBuf> = [
         "/usr/lib/llvm-22/bin",
         "/usr/lib/llvm-21/bin",
         "/usr/lib/llvm-20/bin",
         "/usr/lib/llvm-19/bin",
         "/usr/lib/llvm-18/bin",
-    ];
-    folders.iter().map(PathBuf::from).collect()
+    ]
+    .iter()
+    .map(PathBuf::from)
+    .collect();
+    folders
 }
 
 /// It needs the system's own installer, which asks for more rights than Marrow has.
@@ -372,7 +600,8 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
     if given.components().count() > 1 {
         return None;
     }
-    env::split_paths(variable("PATH")?).find_map(|dir| with_ending(&dir.join(name)))
+    let path = variable("PATH")?;
+    env::split_paths(&path).find_map(|dir| with_ending(&dir.join(name)))
 }
 
 /// Finds Ollama even if the desktop app was opened before its installer changed PATH.
@@ -474,5 +703,28 @@ mod tests {
         assert_eq!(found["MOTD"], "x=y\nz");
         assert!(!found.contains_key("SHLVL"));
         assert!(parse_environment("nothing", "@@").is_none());
+    }
+
+    #[test]
+    fn merge_path_entries_prepends_new_dirs_without_duplicates() {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        let existing = format!("/usr/bin{sep}/opt/bin");
+        let (merged, added) = merge_path_entries(
+            &existing,
+            &[
+                PathBuf::from("/home/user/.marrow/toolchains/go/bin"),
+                PathBuf::from("/usr/bin"),
+            ],
+        );
+        assert_eq!(
+            added,
+            vec![PathBuf::from("/home/user/.marrow/toolchains/go/bin")]
+        );
+        assert!(merged.starts_with("/home/user/.marrow/toolchains/go/bin"));
+        let (_, added_again) = merge_path_entries(
+            &merged,
+            &[PathBuf::from("/home/user/.marrow/toolchains/go/bin")],
+        );
+        assert!(added_again.is_empty());
     }
 }
