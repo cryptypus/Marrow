@@ -10,12 +10,12 @@ export function registerAddonCommands(showView: (view: "addons") => void) {
       run: () => showView("addons"),
     },
     "marrow.addons.install": {
-      title: "Install Addon from Repository…",
+      title: "Install Addon…",
       run: async () => {
         const catalog = await loadAddonCatalog();
         const installedIds = new Set(useAddons.getState().installed.map((a) => a.manifest.id));
         pick(
-          "Select an addon from the Marrow repository",
+          "Select an addon to install",
           catalog.addons.map((entry) => ({
             label: `${entry.name} v${entry.version}${installedIds.has(entry.id) ? " · Installed" : ""}`,
             detail: entry.description,

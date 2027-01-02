@@ -117,7 +117,7 @@ export function AddonsView({ tools }: ViewProps) {
               {filteredInstalled.length === 0 ? (
                 <p className="px-2 py-1 text-xs text-secondary">
                   {installed.length === 0
-                    ? "No addons installed. Install PlatformIO or GitLens from the repository below."
+                    ? "No addons installed. Install PlatformIO or GitLens from the list below."
                     : `No installed addons match “${query}”.`}
                 </p>
               ) : (
@@ -182,7 +182,7 @@ export function AddonsView({ tools }: ViewProps) {
             onClick={() => setAvailableOpen((v) => !v)}
           >
             {availableOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <span>Repository Addons</span>
+            <span>Available Addons</span>
             <span className="ml-auto rounded-full bg-hover px-1.5 text-[11px] font-normal">
               {filteredCatalog.length}
             </span>
