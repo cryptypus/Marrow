@@ -150,15 +150,25 @@ export function copyName(name: string, taken: string[]): string {
 
 export async function copyInto(paths: string[], folder: string, author: Author = "user") {
   const made: string[] = [];
-  for (const from of topMost(paths)) {
-    if (isInside(folder, from)) throw new Error("A folder cannot be copied into itself.");
-    const taken = (await host.list(folder)).map(([name]) => name);
-    const to = join(folder, copyName(baseName(from), taken));
-    await host.copy(from, to, false);
-    made.push(to);
+  const sources = topMost([...new Set(paths)]);
+  if (sources.some((from) => isInside(folder, from))) {
+    throw new Error("A folder cannot be copied into itself.");
   }
-  record(author, "Copy", { kind: "create", paths: made });
-  treeChanged(made);
+  const taken = (await host.list(folder)).map(([name]) => name);
+  try {
+    for (const from of sources) {
+      const name = copyName(baseName(from), taken);
+      const to = join(folder, name);
+      await host.copy(from, to, false);
+      taken.push(name);
+      made.push(to);
+    }
+  } finally {
+    if (made.length) {
+      record(author, "Copy", { kind: "create", paths: made });
+      treeChanged(made);
+    }
+  }
 }
 
 /** Without those whose folder is in the list too. */

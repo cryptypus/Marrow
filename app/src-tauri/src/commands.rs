@@ -39,6 +39,39 @@ use crate::{
     windows::{self, Windows},
 };
 
+#[tauri::command]
+fn clipboard_files() -> std::result::Result<Vec<String>, String> {
+    #[cfg(windows)]
+    if clipboard_win::is_format_avail(clipboard_win::formats::CF_HDROP) {
+        return clipboard_win::get_clipboard(clipboard_win::formats::FileList)
+            .map_err(|error| format!("Cannot read clipboard files: {error}"));
+    }
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+fn copy_files_to_clipboard(
+    window: WebviewWindow,
+    paths: Vec<String>,
+) -> std::result::Result<(), String> {
+    #[cfg(windows)]
+    {
+        use clipboard_win::{Clipboard, Setter, formats::FileList};
+        let owner = window.hwnd().map_err(|error| error.to_string())?;
+        let _clipboard =
+            Clipboard::new_attempts_for(owner.0.cast(), 10).map_err(|error| error.to_string())?;
+        clipboard_win::empty().map_err(|error| error.to_string())?;
+        FileList
+            .write_clipboard(&paths)
+            .map_err(|error| error.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, paths);
+        Err("File clipboard unavailable".into())
+    }
+}
+
 pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         boot,
@@ -55,6 +88,8 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         file_delete,
         file_rename,
         file_copy,
+        clipboard_files,
+        copy_files_to_clipboard,
         watch_start,
         watch_stop,
         search_text,

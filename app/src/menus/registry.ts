@@ -4,7 +4,7 @@
  */
 import type { LucideIcon } from "lucide-react";
 
-import { commandById, isEnabled, registerCommand, runCommand } from "../commands/registry";
+import { commandById, isEnabled, registerCommand, runMenuCommand } from "../commands/registry";
 import type { MenuEntry } from "../components/Menu";
 import { setting } from "../stores/settings";
 import type { Places } from "./places";
@@ -36,6 +36,7 @@ export function defineMenu<P extends keyof Places>(place: P, ...more: MenuItem<P
     registerCommand(command, {
       title: typeof label === "string" ? label : command,
       hidden: true,
+      menuOnly: true,
       run: run as () => unknown,
     });
   }
@@ -76,7 +77,7 @@ function entryOf<At>(item: MenuItem<At>, at: At): MenuEntry[] {
       ...(icon ? { icon } : {}),
       ...(why === undefined ? {} : { why }),
       // After the menu has given the focus back.
-      run: () => setTimeout(() => runCommand<string>(command, ...([given] as unknown as []))),
+      run: () => setTimeout(() => runMenuCommand(command, given)),
     },
   ];
 }

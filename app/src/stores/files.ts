@@ -95,7 +95,7 @@ export function openInput(input: DocumentInput, options: OpenFileOptions = {}) {
 export const openFile = (path: string, options?: OpenFileOptions) =>
   openInput({ type: "file", path }, options);
 
-/** Opens OS file drops in place. Folders open separately so the current project stays open. */
+/** Confirm before loading project settings or starting any project tools. */
 export async function openDropped(paths: string[], group?: string) {
   const unique = [...new Map(paths.map((path) => [pathKey(path), path])).values()];
   const entries = await Promise.allSettled(unique.map((path) => host.stat(path)));
@@ -104,8 +104,30 @@ export async function openDropped(paths: string[], group?: string) {
     if (!entry) continue;
     try {
       if (entry.status === "rejected") throw entry.reason;
-      if (entry.value.type & 2) await openFolder(path, true);
-      else if (entry.value.type & 1) {
+      if (entry.value.type & 2) {
+        const root = projectRoot();
+        if (root && pathKey(path) === pathKey(root)) continue;
+        const occupied =
+          root !== null ||
+          allTabs(useEditors.getState().layout).some(
+            ({ input }) => input.type !== "welcome" && input.type !== "setup",
+          );
+        const multiple = unique.length > 1;
+        const choice = await ask(
+          "Do you trust this folder?",
+          path +
+            "\n\nProject settings and tools can run code on your computer. Open only folders from sources you trust.",
+          multiple
+            ? [{ id: "new", label: "Trust and open in new window" }]
+            : occupied
+              ? [
+                  { id: "here", label: "Trust and open here" },
+                  { id: "new", label: "Trust and open in new window" },
+                ]
+              : [{ id: "here", label: "Trust and open" }],
+        );
+        if (choice) await openFolder(path, choice === "new");
+      } else if (entry.value.type & 1) {
         openFile(path, group && useEditors.getState().layout.groups[group] ? { group } : undefined);
       } else throw new Error("Only files and folders can be opened.");
     } catch (error) {

@@ -557,6 +557,8 @@ export const host = {
   browserControl: (action: BrowserAction, top: number) =>
     invoke<string[]>("browser_control", { action, top }),
   boot: () => invoke<Boot>("boot"),
+  clipboardFiles: () => invoke<string[]>("clipboard_files"),
+  copyFilesToClipboard: (paths: string[]) => invoke<void>("copy_files_to_clipboard", { paths }),
   openWindow: (folder: string | null, here: boolean) =>
     invoke<void>("open_window", { folder, here }),
 

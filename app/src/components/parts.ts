@@ -56,6 +56,18 @@ export function partMenu(target: Element): MenuEntry[] {
     ...(parts.length > 0 ? (["separator"] as const) : []),
     toggle(bar!),
     "separator",
+    ...((bar === "activity" || bar === "status") && parts.some((part) => hidden[part])
+      ? [
+          {
+            label: `Reset ${PART_NAMES[bar]} items`,
+            run: () => {
+              const next = { ...setting("workbench.hiddenParts") };
+              for (const part of parts) delete next[part];
+              void changeSetting("workbench.hiddenParts", next);
+            },
+          },
+        ]
+      : []),
     {
       label: "Customize Layout…",
       command: "workbench.action.customizeLayout",

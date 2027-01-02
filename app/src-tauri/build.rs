@@ -14,6 +14,8 @@ const COMMANDS: &[&str] = &[
     "file_delete",
     "file_rename",
     "file_copy",
+    "clipboard_files",
+    "copy_files_to_clipboard",
     "watch_start",
     "watch_stop",
     "search_text",

@@ -25,6 +25,7 @@ import { PeopleBar } from "../live/PeopleBar";
 import { PluginButtons } from "../plugins/Buttons";
 import { Hint } from "./Hint";
 import { MenuBar } from "./MenuBar";
+import { SnapLayouts } from "./SnapLayouts";
 
 /** Narrower than this, the menus would push the search aside. */
 const NARROW = 960;
@@ -162,11 +163,47 @@ function Toggle({ label, part, command, on, children }: ToggleProps) {
   );
 }
 
+const edges = {
+  North:
+    "inset-x-0 top-0 h-2 cursor-ns-resize border-t-4 border-[var(--control-border)] hover:border-accent",
+  South: "inset-x-0 bottom-0 h-1 cursor-ns-resize",
+  West: "inset-y-0 left-0 w-1 cursor-ew-resize",
+  East: "inset-y-0 right-0 w-1 cursor-ew-resize",
+  NorthWest: "top-0 left-0 size-3 cursor-nwse-resize",
+  NorthEast: "top-0 right-0 size-3 cursor-nesw-resize",
+  SouthWest: "bottom-0 left-0 size-3 cursor-nesw-resize",
+  SouthEast: "bottom-0 right-0 size-3 cursor-nwse-resize",
+} as const;
+
+function ResizeFrame() {
+  return (Object.keys(edges) as (keyof typeof edges)[]).map((direction) => (
+    <div
+      key={direction}
+      aria-hidden="true"
+      data-resize={direction}
+      className={`fixed z-[1000] ${edges[direction]}`}
+      onMouseDown={(event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        run(() => getCurrentWindow().startResizeDragging(direction));
+      }}
+    />
+  ));
+}
+
 function WindowControls() {
   const [maximized, setMaximized] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
 
   useEffect(() => {
-    const update = () => run(async () => setMaximized(await getCurrentWindow().isMaximized()));
+    const update = () =>
+      run(async () => {
+        const current = getCurrentWindow();
+        const [max, full] = await Promise.all([current.isMaximized(), current.isFullscreen()]);
+        setMaximized(max);
+        setFullscreen(full);
+      });
     update();
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
@@ -174,15 +211,18 @@ function WindowControls() {
 
   return (
     <div className="flex h-full">
+      {!maximized && !fullscreen && <ResizeFrame />}
       <Control label="Minimize" onClick={() => run(() => getCurrentWindow().minimize())}>
         <Minus size={14} />
       </Control>
-      <Control
-        label={maximized ? "Restore" : "Maximize"}
-        onClick={() => run(() => getCurrentWindow().toggleMaximize())}
-      >
-        {maximized ? <Copy size={12} className="-scale-x-100" /> : <Square size={12} />}
-      </Control>
+      <SnapLayouts disabled={fullscreen}>
+        <Control
+          label={maximized ? "Restore" : "Maximize"}
+          onClick={() => run(() => getCurrentWindow().toggleMaximize())}
+        >
+          {maximized ? <Copy size={12} className="-scale-x-100" /> : <Square size={12} />}
+        </Control>
+      </SnapLayouts>
       <Control label="Close" danger onClick={() => runCommand("workbench.action.closeWindow")}>
         <X size={15} />
       </Control>
