@@ -179,6 +179,13 @@ impl Words {
             .flatten()
     }
 
+    pub(super) fn all_imports(&self) -> impl Iterator<Item = (&str, &imports::Parsed)> {
+        self.files
+            .iter()
+            .flatten()
+            .filter_map(|file| Some((file.path.as_str(), file.imports.as_ref()?)))
+    }
+
     pub fn add(&mut self, read: Read) {
         self.remove(&read.path);
         // Eight bits are for the count.

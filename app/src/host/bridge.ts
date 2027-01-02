@@ -557,9 +557,28 @@ export interface ImportEdge {
   destination: { local: string } | "bare" | "unresolved" | "ambiguous" | "omitted";
 }
 
+export interface IncomingImportEdge {
+  source: string;
+  request: { specifier: string | null; line: number; column: number; reexport: boolean };
+}
+
+export interface DependencySummary {
+  indexedFiles: number;
+  totalLocalEdges: number;
+  cycleCount: number;
+}
+
 export type ImportView =
   | { state: "indexing" | "unsupported" | "unavailable" }
-  | { state: "ready"; edges: ImportEdge[]; incomplete: boolean; truncated: boolean };
+  | {
+      state: "ready";
+      edges: ImportEdge[];
+      incoming: IncomingImportEdge[];
+      cycles: string[][];
+      summary: DependencySummary;
+      incomplete: boolean;
+      truncated: boolean;
+    };
 
 export const host = {
   projectImports: (path: string) => invoke<ImportView>("project_imports", { path }),

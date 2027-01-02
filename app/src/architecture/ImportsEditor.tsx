@@ -25,12 +25,31 @@ function Edges({
 }) {
   return (
     <>
+      {view.summary && view.summary.indexedFiles > 0 && (
+        <div className="mb-4 flex flex-wrap gap-3 rounded border border-border bg-panel px-3 py-2 text-xs text-secondary">
+          <span>
+            <strong className="text-primary">{view.summary.indexedFiles}</strong> indexed modules
+          </span>
+          <span>
+            <strong className="text-primary">{view.summary.totalLocalEdges}</strong> local edges
+          </span>
+          <span>
+            <strong className={view.summary.cycleCount > 0 ? "text-medium" : "text-primary"}>
+              {view.summary.cycleCount}
+            </strong>{" "}
+            {view.summary.cycleCount === 1 ? "cycle group" : "cycle groups"}
+          </span>
+        </div>
+      )}
       {view.incomplete && (
         <p role="status">Source has syntax errors. The import list may be incomplete.</p>
       )}
       {view.truncated && (
         <p role="status">Only the first {view.edges.length} requests are shown.</p>
       )}
+      <h2 className="mb-2 text-xs font-semibold tracking-wide text-secondary uppercase">
+        Outgoing ({view.edges.length})
+      </h2>
       {view.edges.length === 0 && <p>No static import or re-export requests found.</p>}
       <ul className="space-y-1.5">
         {view.edges.map(({ request, destination }: ImportEdge) => (
@@ -66,6 +85,67 @@ function Edges({
           </li>
         ))}
       </ul>
+      <h2 className="mt-5 mb-2 text-xs font-semibold tracking-wide text-secondary uppercase">
+        Incoming ({view.incoming?.length ?? 0})
+      </h2>
+      {(!view.incoming || view.incoming.length === 0) && (
+        <p className="text-secondary">No indexed project files import this file.</p>
+      )}
+      {view.incoming && view.incoming.length > 0 && (
+        <ul className="space-y-1.5">
+          {view.incoming.map(({ source, request }) => (
+            <li
+              key={`${source}:${request.line}:${request.column}`}
+              className="flex items-center justify-between gap-2 rounded border border-border bg-panel p-2"
+            >
+              <button
+                type="button"
+                className="data min-w-0 truncate text-left hover:text-accent"
+                onClick={() =>
+                  runCommand("vscode.open", {
+                    path: join(root, source),
+                    line: request.line,
+                    column: request.column,
+                  })
+                }
+              >
+                {source}
+              </button>
+              <span className="flex-none text-xs text-secondary">
+                {request.reexport ? "Re-export" : "Import"} · {request.line}:{request.column}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {view.cycles && view.cycles.length > 0 && (
+        <>
+          <h2 className="mt-5 mb-2 text-xs font-semibold tracking-wide text-medium uppercase">
+            Circular dependencies ({view.cycles.length})
+          </h2>
+          <ul className="space-y-1.5">
+            {view.cycles.map((cycle) => (
+              <li
+                key={cycle.join("->")}
+                className="flex flex-wrap items-center gap-1 rounded border border-medium/40 bg-panel p-2 text-xs"
+              >
+                {cycle.map((file, idx) => (
+                  <span key={`${file}-${idx}`} className="inline-flex items-center gap-1">
+                    {idx > 0 && <span className="text-secondary">→</span>}
+                    <button
+                      type="button"
+                      className="data hover:text-accent"
+                      onClick={() => runCommand("vscode.open", { path: join(root, file) })}
+                    >
+                      {file}
+                    </button>
+                  </span>
+                ))}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </>
   );
 }

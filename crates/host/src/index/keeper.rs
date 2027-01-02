@@ -225,10 +225,11 @@ impl Keeper {
             return imports::View::Unavailable;
         }
         let stamp = (metadata.len(), share::modified(&metadata));
-        let parsed = read(&shared.words).imports(path, stamp);
+        let words = read(&shared.words);
+        let parsed = words.imports(path, stamp);
         match parsed {
             None => imports::View::Indexing,
-            Some(parsed) => parsed.view(path, |target| {
+            Some(parsed) => imports::analyze(path, parsed, words.all_imports(), |target| {
                 shared.may_show(&rules, target)
                     && share::place(&shared.root, target).is_ok_and(|place| place.is_file())
             }),
