@@ -153,6 +153,10 @@ export async function installAddon(
   entry: AddonCatalogEntry,
   skipConfirm = false,
 ): Promise<boolean> {
+  if (useAddons.getState().installingId !== null) {
+    notify("Finish the current addon installation first.");
+    return false;
+  }
   useAddons.setState({ installingId: entry.id });
   try {
     const source = usesBundledAddons()

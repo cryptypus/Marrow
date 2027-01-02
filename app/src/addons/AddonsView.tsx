@@ -206,8 +206,10 @@ export function AddonsView({ tools }: ViewProps) {
                       </div>
                       <button
                         type="button"
-                        disabled={busy}
-                        aria-label={isInstalled ? `Update ${entry.name}` : `Install ${entry.name}`}
+                        disabled={installingId !== null}
+                        aria-label={
+                          isInstalled ? `Reinstall ${entry.name}` : `Install ${entry.name}`
+                        }
                         className={`button h-6 px-2 text-[11px] ${
                           isInstalled ? "" : "button-primary"
                         }`}
@@ -216,7 +218,7 @@ export function AddonsView({ tools }: ViewProps) {
                         {busy ? (
                           <LoaderCircle size={11} className="motion-safe:animate-spin" />
                         ) : isInstalled ? (
-                          "Installed"
+                          "Reinstall"
                         ) : (
                           "Install"
                         )}
