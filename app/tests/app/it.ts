@@ -3,5 +3,6 @@ import { it as plain } from "vitest";
 
 import { closingAfter } from "./launch.ts";
 
-// oxlint-disable-next-line vitest/expect-expect, vitest/valid-title -- both come from the caller
-export const it = (name: string, run: () => Promise<void>) => plain(name, () => closingAfter(run));
+export const it = (name: string, run: () => Promise<void>, timeout?: number) =>
+  // oxlint-disable-next-line vitest/expect-expect, vitest/valid-title -- both come from the caller
+  plain(name, timeout === undefined ? {} : { timeout }, () => closingAfter(run));
