@@ -8,7 +8,7 @@ use std::{
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
@@ -301,6 +301,7 @@ impl Hall {
 /// The other end: a program that wants something from the running Marrow.
 #[derive(Debug, Clone)]
 pub struct Visitor {
+    instance: Arc<OnceLock<[u8; 32]>>,
     data_dir: PathBuf,
     visitor: String,
     pub program: String,
@@ -309,11 +310,13 @@ pub struct Visitor {
 }
 
 const NOT_THERE: &str = "Marrow is not running, or agents are turned off in its settings (ai.enabled). Ask your user to open the project in Marrow, then try again.";
-const GONE: &str = "Marrow ended before it answered, so nobody knows whether this was done. Your copy is kept. Once Marrow runs again, look with status before you repeat it.";
+const RESTARTED: &str = "Disconnected because Marrow restarted. Stop polling. Reconnect the Marrow MCP server in your existing CLI conversation, then check status. Project history is kept.";
+const GONE: &str = "Marrow ended before it answered, so nobody knows whether this was done. Your copy is kept. Reconnect the MCP server and check status before repeating it.";
 
 impl Visitor {
     pub fn new(data_dir: &Path, program: &str, name: &str, folder: &Path) -> Self {
         Self {
+            instance: Arc::default(),
             data_dir: data_dir.to_owned(),
             visitor: hex::encode(rand::random::<[u8; 8]>()),
             program: program.to_owned(),
@@ -323,16 +326,24 @@ impl Visitor {
     }
 
     fn visit(&self, session: Option<String>, call: Option<(String, Value)>) -> Result<TcpStream> {
-        // Looked up each time: Marrow may have been started again.
+        // Each Door generates a new secret. All clones belong to one editor run.
         let address: Address = fs::read(address_file(&self.data_dir))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .ok_or_else(|| Error::unknown(NOT_THERE))?;
+        let instance = share::digest(address.secret.as_bytes());
+        if self.instance.get().is_some_and(|key| key != &instance) {
+            return Err(Error::unknown(RESTARTED));
+        }
         let mut stream = TcpStream::connect_timeout(
             &(Ipv4Addr::LOCALHOST, address.port).into(),
             Duration::from_secs(3),
         )
         .map_err(|_| Error::unknown(NOT_THERE))?;
+        // Concurrent first calls can race with a restart. Check before sending anything.
+        if self.instance.get_or_init(|| instance) != &instance {
+            return Err(Error::unknown(RESTARTED));
+        }
         let mut line = serde_json::to_vec(&Visit {
             secret: address.secret,
             visitor: self.visitor.clone(),
@@ -390,7 +401,9 @@ impl Visitor {
                 gone = None;
                 continue;
             }
-            // Marrow may be starting again.
+            if reply.text == RESTARTED {
+                return Err(Error::unknown(RESTARTED));
+            }
             if gone.get_or_insert_with(Instant::now).elapsed() >= patience {
                 return Err(Error::unknown(reply.text));
             }
@@ -418,15 +431,12 @@ impl Visitor {
         Some(line)
     }
 
-    /// Shows that the program is there, for as long as it runs, also when Marrow starts again.
+    /// Keep presence only for this instance. Never poll a replacement editor.
     pub fn stay(self) {
         thread::spawn(move || {
-            loop {
-                if let Ok(mut stream) = self.visit(None, None) {
-                    let mut byte = [0];
-                    while stream.read(&mut byte).is_ok_and(|count| count > 0) {}
-                }
-                thread::sleep(Duration::from_secs(2));
+            if let Ok(mut stream) = self.visit(None, None) {
+                let mut byte = [0];
+                while stream.read(&mut byte).is_ok_and(|count| count > 0) {}
             }
         });
     }
@@ -560,11 +570,76 @@ mod tests {
             stream.read_to_end(&mut heard).ok();
             assert!(heard.is_empty(), "{text}");
         }
-        // Marrow starts again, and the program goes on.
+        // A restart must invalidate both the visitor and its background clone.
         drop(door);
         assert!(visitor.call("status", json!({})).is_error);
         let _door = Door::open(dir.path(), find).unwrap();
-        assert!(!visitor.call("status", json!({})).is_error);
+        let rejected = visitor.call("status", json!({}));
+        assert!(rejected.is_error);
+        assert_eq!(rejected.text, RESTARTED);
+        assert!(visitor.clone().visit(None, None).is_err());
+        let fresh = Visitor::new(dir.path(), "test", "Test", &root);
+        assert!(!fresh.call("status", json!({})).is_error);
+    }
+
+    #[test]
+    fn restart_keeps_project_context_but_requires_a_new_bridge() {
+        use super::super::{
+            board::{Act, Mood},
+            memory::{FactKind, MemoryAct},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("project");
+        let data = dir.path().join("shop");
+        fs::create_dir_all(&root).unwrap();
+        let open = |shop: &Arc<Workshop>| {
+            let found = Arc::clone(shop);
+            Door::open(dir.path(), Arc::new(move |_| Ok(Arc::clone(&found)))).unwrap()
+        };
+        let shop = Workshop::open(&root, &data);
+        let door = open(&shop);
+        let old = Visitor::new(dir.path(), "codex", "Codex", &root);
+        let _ = old.call("status", json!({}));
+        let id = shop.view().seats[0].id.clone();
+        shop.show_seat(&shop.seat(&id).unwrap(), Mood::Waiting, "waiting");
+        shop.change_memory(MemoryAct::Add {
+            kind: FactKind::Convention,
+            text: "Keep test fixtures".into(),
+        })
+        .unwrap();
+        shop.act(
+            None,
+            Act::Say {
+                to: None,
+                is_note: true,
+                text: "Continue testing".into(),
+            },
+        )
+        .unwrap();
+        drop(door);
+        shop.close();
+        drop(shop);
+        let restored = Workshop::open(&root, &data);
+        let _door = open(&restored);
+        assert_eq!(
+            old.call("status", json!({"request_approval": true})).text,
+            RESTARTED
+        );
+        assert!(restored.view().seats.is_empty());
+        assert!(
+            restored
+                .view()
+                .memory
+                .iter()
+                .any(|fact| fact.text == "Keep test fixtures")
+        );
+        restored.with_board(|board| {
+            assert_eq!(board.agent(&id).unwrap().mood, Mood::Gone);
+            assert!(board.messages().any(|msg| msg.text == "Continue testing"));
+        });
+        let fresh = Visitor::new(dir.path(), "codex", "Codex", &root);
+        let _ = fresh.call("status", json!({}));
+        assert_eq!(restored.view().seats[0].id, id);
     }
 
     #[test]
