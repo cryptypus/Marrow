@@ -444,7 +444,14 @@ impl Workshop {
     }
 
     pub fn stop_index(&self) {
-        lock(&self.index).take();
+        if let Some(index) = lock(&self.index).take() {
+            index.use_model(None);
+        }
+    }
+
+    /// Shares the window's project index with agent searches.
+    pub fn use_project_index(&self, index: Arc<Keeper>) {
+        *lock(&self.index) = Some(index);
     }
 
     pub fn index(&self) -> Result<Arc<Keeper>> {

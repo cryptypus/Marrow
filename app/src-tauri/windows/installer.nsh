@@ -1,7 +1,6 @@
 ; Adds Marrow to the right-click menu of File Explorer. Tauri includes this file in its installer.
 ;
-; The last page asks, next to the desktop shortcut. The answer is kept in "ExplorerMenu", so that
-; an update does not bring back what the user turned off. A silent installation adds the entries.
+; The options page saves the choice in "ExplorerMenu". Quiet updates honor that choice.
 ;
 ; Windows 11 shows them under "Show more options", because its short menu only takes apps from a
 ; signed package.
@@ -10,6 +9,7 @@
 
 Var ExplorerMenuBox
 Var ExplorerMenuState
+Var ExplorerMenuChoice
 
 ; `\.` keeps a drive such as `C:\` from swallowing the closing quote.
 !macro EXPLORER_ENTRY WHERE LABEL ARGUMENT
@@ -33,36 +33,47 @@ Var ExplorerMenuState
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  ${If} $ExplorerMenuChoice != ""
+    WriteRegStr SHCTX "${MANUPRODUCTKEY}" "ExplorerMenu" "$ExplorerMenuChoice"
+  ${EndIf}
   ReadRegStr $ExplorerMenuState SHCTX "${MANUPRODUCTKEY}" "ExplorerMenu"
   ${If} $ExplorerMenuState != "0"
     !insertmacro EXPLORER_MENU_ADD
+  ${Else}
+    ReadRegStr $ExplorerMenuState SHCTX "${EXPLORER_CLASSES}\*\shell\${PRODUCTNAME}\command" ""
+    ${If} $ExplorerMenuState == "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
+      !insertmacro EXPLORER_MENU_REMOVE
+    ${EndIf}
   ${EndIf}
 !macroend
 
-!macro NSIS_HOOK_PREFINISHPAGE
-  !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowExplorerMenuBox
-  !define MUI_PAGE_CUSTOMFUNCTION_LEAVE LeaveExplorerMenuBox
+!macro MARROW_SETUP_OPTIONS
+  Page custom ShowMarrowOptions SaveMarrowOptions
 
-  Function ShowExplorerMenuBox
-    ; 20 below the box for the desktop shortcut, as that one is below the first.
-    ${NSD_CreateCheckbox} 120u 130u 195u 10u "Add ${PRODUCTNAME} to File Explorer's right-click menu"
+  Function ShowMarrowOptions
+    Call SkipIfPassive
+    !insertmacro MUI_HEADER_TEXT "File Explorer integration" "Open a file or folder in ${PRODUCTNAME} from its context menu."
+    nsDialogs::Create 1018
+    Pop $0
+    ${If} $0 == error
+      Abort
+    ${EndIf}
+
+    ${NSD_CreateCheckbox} 0u 8u 100% 14u "Add ${PRODUCTNAME} to File Explorer's right-click menu"
     Pop $ExplorerMenuBox
-    SetCtlColors $ExplorerMenuBox "${MUI_TEXTCOLOR}" "${MUI_BGCOLOR}"
-    ReadRegStr $ExplorerMenuState SHCTX "${MANUPRODUCTKEY}" "ExplorerMenu"
-    ${If} $ExplorerMenuState != "0"
+    ${If} $ExplorerMenuChoice == ""
+      ReadRegStr $ExplorerMenuChoice SHCTX "${MANUPRODUCTKEY}" "ExplorerMenu"
+    ${EndIf}
+    ${If} $ExplorerMenuChoice != "0"
       ${NSD_Check} $ExplorerMenuBox
     ${EndIf}
+    ${NSD_CreateLabel} 12u 30u 90% 30u "On Windows 11, these commands appear under Show more options."
+    Pop $0
+    nsDialogs::Show
   FunctionEnd
 
-  Function LeaveExplorerMenuBox
-    ${NSD_GetState} $ExplorerMenuBox $ExplorerMenuState
-    ${If} $ExplorerMenuState = ${BST_CHECKED}
-      WriteRegStr SHCTX "${MANUPRODUCTKEY}" "ExplorerMenu" "1"
-      !insertmacro EXPLORER_MENU_ADD
-    ${Else}
-      WriteRegStr SHCTX "${MANUPRODUCTKEY}" "ExplorerMenu" "0"
-      !insertmacro EXPLORER_MENU_REMOVE
-    ${EndIf}
+  Function SaveMarrowOptions
+    ${NSD_GetState} $ExplorerMenuBox $ExplorerMenuChoice
   FunctionEnd
 !macroend
 

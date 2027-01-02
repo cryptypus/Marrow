@@ -42,6 +42,7 @@
     "allow-search-text",
     "allow-search-files",
     "allow-search-cancel",
+    "allow-project-imports",
     "allow-shells",
     "allow-terminal-start",
     "allow-terminal-write",
@@ -166,6 +167,9 @@
     "allow-compiler-install",
     "allow-compiler-cancel-install",
     "allow-compiler-smoke-test",
-    "allow-updates-check"
+    "allow-updates-check",
+    "allow-updates-supported",
+    "allow-updates-stage",
+    "allow-updates-restart"
   ]
 }

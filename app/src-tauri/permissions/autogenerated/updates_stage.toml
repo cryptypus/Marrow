@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-updates-stage"
+description = "Enables the updates_stage command without any pre-configured scope."
+commands.allow = ["updates_stage"]
+
+[[permission]]
+identifier = "deny-updates-stage"
+description = "Denies the updates_stage command without any pre-configured scope."
+commands.deny = ["updates_stage"]

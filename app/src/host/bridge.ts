@@ -552,7 +552,17 @@ export type BrowserAction =
   | { kind: "zoom"; scale: number }
   | { kind: "cookies"; origin: string; clear: boolean };
 
+export interface ImportEdge {
+  request: { specifier: string | null; line: number; column: number; reexport: boolean };
+  destination: { local: string } | "bare" | "unresolved" | "ambiguous" | "omitted";
+}
+
+export type ImportView =
+  | { state: "indexing" | "unsupported" | "unavailable" }
+  | { state: "ready"; edges: ImportEdge[]; incomplete: boolean; truncated: boolean };
+
 export const host = {
+  projectImports: (path: string) => invoke<ImportView>("project_imports", { path }),
   openBrowser: (url?: string) => invoke<void>("open_browser", { url }),
   browserControl: (action: BrowserAction, top: number) =>
     invoke<string[]>("browser_control", { action, top }),
@@ -787,4 +797,7 @@ export const host = {
 
   // Updates
   updatesCheck: () => invoke<UpdateCheck>("updates_check"),
+  updatesSupported: () => invoke<boolean | null>("updates_supported"),
+  updatesStage: () => invoke<string | null>("updates_stage"),
+  updatesRestart: () => invoke<void>("updates_restart"),
 };

@@ -1,5 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect } from "vitest";
@@ -67,6 +74,8 @@ describe.concurrent("the running app", () => {
     await app.page.getByRole("button", { name: "JetBrains" }).click();
     await app.page.getByRole("radio", { name: "On" }).click();
     await app.page.getByRole("button", { name: "Next" }).click();
+    const automatic = app.page.getByRole("radio", { name: "Automatic" });
+    expect(await automatic.getAttribute("aria-checked")).toBe("true");
     await app.page.getByRole("radio", { name: "Notify" }).click();
     await app.page.getByRole("button", { name: "Start Marrow" }).click();
     await app.page.getByRole("region", { name: "Start" }).waitFor();
@@ -192,6 +201,17 @@ describe.concurrent("the running app", () => {
     await run(app, "marrow.architecture.calls");
     await app.page.getByRole("heading", { name: "Call Hierarchy", exact: true }).waitFor();
     await app.page.getByText("2 sites", { exact: true }).waitFor();
+    await app.page.getByRole("button", { name: "Open call site main.fake:2:2" }).click();
+    const cursor = async () => {
+      const { activeFile, selections } = await state(app);
+      return [activeFile, selections[0]?.positionLineNumber, selections[0]?.positionColumn];
+    };
+    await until(cursor, [main, 2, 2]);
+    const at = { path: main, line: 1, column: 2 };
+    await run(app, "marrow.architecture.calls", at);
+    await app.page.getByRole("button", { name: "Open call site other.fake:2:3" }).click();
+    await until(cursor, [join(folder, "other.fake"), 2, 3]);
+    await run(app, "marrow.architecture.calls", at);
     await app.page.getByRole("button", { name: /^caller / }).click();
     await until(async () => (await state(app)).activeFile, join(folder, "other.fake"));
 
@@ -200,6 +220,11 @@ describe.concurrent("the running app", () => {
     await until(async () => (await state(app)).activeFile, join(folder, "other.fake"));
 
     await open(app, main, { line: 1, column: 2 });
+    const other = join(folder, "other.fake");
+    const version = (await state(app)).documents.find(
+      ({ input }) => input.type === "file" && input.path === other,
+    )?.version;
+    expect(version).toBeDefined();
     await app.page.keyboard.press("F2");
     // The old name is selected in the box, so typing replaces it.
     await app.page.waitForFunction(() => document.activeElement?.matches(".rename-input"));
@@ -212,6 +237,19 @@ describe.concurrent("the running app", () => {
     expect(edits.at(-1)?.paths).toHaveLength(2);
     await app.page.evaluate((id) => window.marrow.undo(id), edits.at(-1)?.id ?? 0);
     await until(() => textOf(app, "other.fake"), "first\nthing\n");
+    const range = { startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 6 };
+    await expect(
+      app.page.evaluate(
+        ({ changes, versions }) =>
+          window.marrow.edit("language-server", changes, { label: "Stale edit", versions }),
+        {
+          changes: [main, other].map((path) => ({ path, range, text: "stale" })),
+          versions: { [other]: version ?? -1 },
+        },
+      ),
+    ).rejects.toThrow("changed in the meantime");
+    expect(await textOf(app, "main.fake")).toBe("thing\nugly bad\n");
+    expect(await textOf(app, "other.fake")).toBe("first\nthing\n");
 
     // A server that crashes comes back, and with it what it knows.
     await app.page.keyboard.press("Control+Home");
@@ -225,6 +263,44 @@ describe.concurrent("the running app", () => {
     await until(() => textOf(app, "main.fake"), "thing\nneat bad\n");
     expect(app.problems).toEqual([]);
     await app.close();
+  });
+
+  it("inspects static imports and follows disk changes with AI off", async () => {
+    const folder = project({
+      "main.ts":
+        "// A saved source file.\nimport './thing';\nimport value from 'sample-package';\n",
+      "thing.ts": "export {};\n",
+      "notes.txt": "plain text\n",
+    });
+    const data = mkdtempSync(join(tmpdir(), "marrow-test-"));
+    writeFileSync(
+      join(data, "settings.json"),
+      JSON.stringify({ "ai.enabled": false, "marrow.languageServers": { typescript: false } }),
+    );
+    const main = join(folder, "main.ts");
+    const app = await launch([folder], data);
+    await open(app, main);
+    await run(app, "marrow.architecture.imports");
+    await app.page.getByRole("heading", { name: "Imports", exact: true }).waitFor();
+    await app.page.getByText("Bare specifier", { exact: true }).waitFor();
+    await app.page.getByRole("button", { name: "./thing Import · 2:8" }).click();
+    await until(async () => (await state(app)).selections[0]?.positionLineNumber, 2);
+    await run(app, "marrow.architecture.imports");
+    await app.page.getByRole("button", { name: "thing.ts", exact: true }).click();
+    await until(async () => (await state(app)).activeFile, join(folder, "thing.ts"));
+
+    await open(app, main);
+    await run(app, "marrow.architecture.imports");
+    renameSync(join(folder, "thing.ts"), join(folder, "moved.ts"));
+    writeFileSync(main, "import './moved';\n");
+    await app.page.getByRole("button", { name: "moved.ts", exact: true }).waitFor();
+    expect(await app.page.getByRole("button", { name: "thing.ts", exact: true }).count()).toBe(0);
+
+    await open(app, join(folder, "notes.txt"));
+    await run(app, "marrow.architecture.imports");
+    await app.page
+      .getByText("Import inspection supports JavaScript and TypeScript files.")
+      .waitFor();
   });
 
   it("shows pictures, sound, PDFs and bytes", async () => {

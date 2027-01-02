@@ -10,6 +10,8 @@ import { useProject } from "../stores/project";
 import { relativeTo } from "../utils/paths";
 import { useArchitecture } from "./commands";
 
+const VISIBLE_SITES = 20;
+
 function Source({ symbol, root }: { symbol: ProjectSymbol; root: string }) {
   return (
     <button
@@ -52,28 +54,52 @@ function Connections({
           {entries.map(({ symbol, sites }) => (
             <li
               key={JSON.stringify([symbol.name, symbol.path, symbol.line, symbol.column])}
-              className="flex items-center justify-between gap-3 rounded border border-border bg-panel p-2"
+              className="rounded border border-border bg-panel p-2"
             >
-              <Source symbol={symbol} root={root} />
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="text-xs text-secondary">
-                  {sites} {sites === 1 ? "site" : "sites"}
-                </span>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={`Explore calls for ${symbol.name}`}
-                  onClick={() =>
-                    runCommand("marrow.architecture.calls", {
-                      path: symbol.path,
-                      line: symbol.line,
-                      column: symbol.column ?? 1,
-                    })
-                  }
-                >
-                  <ArrowRight size={15} />
-                </button>
+              <div className="flex items-center justify-between gap-3">
+                <Source symbol={symbol} root={root} />
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-xs text-secondary">
+                    {sites.length} {sites.length === 1 ? "site" : "sites"}
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Explore calls for ${symbol.name}`}
+                    onClick={() =>
+                      runCommand("marrow.architecture.calls", {
+                        path: symbol.path,
+                        line: symbol.line,
+                        column: symbol.column ?? 1,
+                      })
+                    }
+                  >
+                    <ArrowRight size={15} />
+                  </button>
+                </div>
               </div>
+              {sites.length > 0 && (
+                <ul className="mt-2 space-y-1 border-t border-border pt-2">
+                  {sites.slice(0, VISIBLE_SITES).map((site) => {
+                    const location = `${relativeTo(site.path, root)}:${site.line}:${site.column}`;
+                    return (
+                      <li key={location}>
+                        <button
+                          type="button"
+                          className="data max-w-full truncate text-left text-secondary hover:text-accent"
+                          aria-label={`Open call site ${location}`}
+                          onClick={() => runCommand("vscode.open", site)}
+                        >
+                          {location}
+                        </button>
+                      </li>
+                    );
+                  })}
+                  {sites.length > VISIBLE_SITES && (
+                    <li className="text-xs text-secondary">First {VISIBLE_SITES} sites shown</li>
+                  )}
+                </ul>
+              )}
             </li>
           ))}
         </ul>

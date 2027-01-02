@@ -6,11 +6,11 @@ use std::{
     path::PathBuf,
     sync::{
         Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
 };
 
-use marrow_host::platform;
+use marrow_host::{Error, ErrorCode, platform};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder, Window, window::Color};
 
@@ -44,6 +44,15 @@ pub struct Windows {
     isolated: bool,
     open: Mutex<HashMap<String, Open>>,
     next: AtomicU32,
+    restarting: AtomicBool,
+}
+
+pub struct Restart<'a>(&'a AtomicBool);
+
+impl Drop for Restart<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
 }
 
 impl Windows {
@@ -53,6 +62,7 @@ impl Windows {
             data_dir: data_dir.unwrap_or_else(platform::data_dir),
             open: Mutex::default(),
             next: AtomicU32::new(1),
+            restarting: AtomicBool::new(false),
         }
     }
 
@@ -69,6 +79,22 @@ impl Windows {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default()
+    }
+
+    pub fn is_isolated(&self) -> bool {
+        self.isolated
+    }
+
+    pub fn begin_restart(&self, label: &str) -> marrow_host::Result<Restart<'_>> {
+        let open = self.open();
+        if open.len() != 1 || !open.contains_key(label) {
+            return Err(Error::new(
+                ErrorCode::Unavailable,
+                "Close the other Marrow windows before restarting.",
+            ));
+        }
+        self.restarting.store(true, Ordering::Release);
+        Ok(Restart(&self.restarting))
     }
 
     pub fn save(&self) {
@@ -114,6 +140,10 @@ impl Windows {
                 )
             })
             .unwrap_or_default()
+    }
+
+    pub fn folder(&self, label: &str) -> Option<PathBuf> {
+        self.open().get(label)?.saved.folder.clone()
     }
 
     /// Changes what a window shows the next time it loads.
@@ -181,7 +211,15 @@ fn create(app: &AppHandle, saved: Saved, files: Vec<Target>) -> tauri::Result<()
     let windows = app.state::<Windows>();
     let label = format!("window-{}", windows.next.fetch_add(1, Ordering::Relaxed));
     let place = saved.place.filter(|place| is_reachable(app, *place));
-    windows.open().insert(label.clone(), Open { saved, files });
+    {
+        let mut open = windows.open();
+        if windows.restarting.load(Ordering::Acquire) {
+            return Err(tauri::Error::Io(std::io::Error::other(
+                "Marrow is restarting to finish an update.",
+            )));
+        }
+        open.insert(label.clone(), Open { saved, files });
+    }
 
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::default())
         .title("Marrow")
@@ -217,7 +255,10 @@ fn create(app: &AppHandle, saved: Saved, files: Vec<Target>) -> tauri::Result<()
             .maximized(place.maximized),
         None => builder.inner_size(1200.0, 800.0).center(),
     };
-    builder.build()?;
+    if let Err(error) = builder.build() {
+        windows.open().remove(&label);
+        return Err(error);
+    }
     windows.save();
     Ok(())
 }

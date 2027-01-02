@@ -2,6 +2,7 @@ import type {
   CallHierarchyIncomingCall,
   CallHierarchyItem,
   CallHierarchyOutgoingCall,
+  Range,
 } from "vscode-languageserver-protocol";
 import type { Connection } from "./connection";
 import { projectSymbol, type ProjectSymbol } from "./workspaceSymbols";
@@ -14,7 +15,7 @@ export interface CallTarget {
 
 export interface CallRelationship {
   symbol: ProjectSymbol;
-  sites: number;
+  sites: CallTarget[];
 }
 
 export async function loadCalls(
@@ -58,18 +59,32 @@ export async function loadCalls(
   ] as const);
   const [incoming, outgoing] = answers;
   const relationships = (
-    rows: { item: CallHierarchyItem; sites: number }[],
+    rows: { item: CallHierarchyItem; ranges: Range[] }[],
+    callerPath?: string,
   ): CallRelationship[] => {
-    const byLocation = new Map<string, CallRelationship>();
+    const byLocation = new Map<string, { symbol: ProjectSymbol; sites: Map<string, CallTarget> }>();
     for (const row of rows) {
       const symbol = resolve(row.item);
       if (!symbol) continue;
       const key = JSON.stringify([symbol.path, symbol.line, symbol.column, symbol.name]);
-      const existing = byLocation.get(key);
-      if (existing) existing.sites += row.sites;
-      else byLocation.set(key, { symbol, sites: row.sites });
+      const relationship = byLocation.get(key) ?? { symbol, sites: new Map<string, CallTarget>() };
+      byLocation.set(key, relationship);
+      for (const { start } of row.ranges) {
+        if (!Number.isSafeInteger(start?.line) || start.line < 0) continue;
+        if (!Number.isSafeInteger(start.character) || start.character < 0) continue;
+        relationship.sites.set(`${start.line}:${start.character}`, {
+          path: callerPath ?? symbol.path,
+          line: start.line + 1,
+          column: start.character + 1,
+        });
+      }
     }
-    return [...byLocation.values()].toSorted((a, b) => a.symbol.name.localeCompare(b.symbol.name));
+    return [...byLocation.values()]
+      .map(({ symbol, sites }) => ({
+        symbol,
+        sites: [...sites.values()].toSorted((a, b) => a.line - b.line || a.column - b.column),
+      }))
+      .toSorted((a, b) => a.symbol.name.localeCompare(b.symbol.name));
   };
   return {
     center,
@@ -78,17 +93,15 @@ export async function loadCalls(
         ? relationships(
             (incoming.value ?? []).map(({ from, fromRanges }) => ({
               item: from,
-              sites: fromRanges.length,
+              ranges: fromRanges,
             })),
           )
         : undefined,
     outgoing:
       outgoing.status === "fulfilled"
         ? relationships(
-            (outgoing.value ?? []).map(({ to, fromRanges }) => ({
-              item: to,
-              sites: fromRanges.length,
-            })),
+            (outgoing.value ?? []).map(({ to, fromRanges }) => ({ item: to, ranges: fromRanges })),
+            center.path,
           )
         : undefined,
   };

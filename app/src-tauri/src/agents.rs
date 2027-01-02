@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -29,7 +29,7 @@ use marrow_host::{
         workshop::{Decision, Event, Standing, Usage, View, Workshop},
     },
     index::{
-        keeper::{Embed, Hit, Status},
+        keeper::{Embed, Hit, Keeper, Status},
         words::FoundSymbol,
     },
     live::{net::lock, session::Session},
@@ -54,6 +54,7 @@ pub struct Agents {
     /// Only if it is not the usual one, for `marrow mcp`.
     own_data_dir: Option<PathBuf>,
     shops: Arc<Mutex<Shops>>,
+    indexes: Mutex<HashMap<PathBuf, Weak<Keeper>>>,
     door: Mutex<Option<Door>>,
     keys: Arc<dyn Keys>,
     servers: Arc<Servers>,
@@ -78,6 +79,7 @@ impl Agents {
             data_dir,
             own_data_dir,
             shops: Arc::default(),
+            indexes: Mutex::default(),
             door: Mutex::default(),
             keys,
             servers: Arc::default(),
@@ -94,6 +96,23 @@ impl Agents {
                 windows: Vec::new(),
             }
         })
+    }
+
+    pub fn project_index(&self, root: &Path, projects: &LiveProjects) -> Arc<Keeper> {
+        let mut indexes = lock(&self.indexes);
+        if let Some(index) = indexes.get(root).and_then(Weak::upgrade) {
+            return index;
+        }
+        indexes.retain(|_, index| index.strong_count() > 0);
+        let name = share::digest_hex(root.to_string_lossy().as_bytes());
+        let dir = self.data_dir.join("agents").join(&name[..16]).join("index");
+        let index = Arc::new(Keeper::start(
+            root,
+            &dir,
+            projects.index_filter(root.to_owned()),
+        ));
+        indexes.insert(root.to_owned(), Arc::downgrade(&index));
+        index
     }
 
     fn start(&self, window: &str, root: &Path, events: Channel<Event>) -> Result<Arc<Workshop>> {
@@ -162,6 +181,9 @@ impl Agents {
 
     /// Projects went live or ended. Those that are live need a board, whoever uses it.
     pub fn follow(&self, sessions: &[Arc<Session>]) {
+        for index in lock(&self.indexes).values().filter_map(Weak::upgrade) {
+            index.look_again();
+        }
         let mut shops = lock(&self.shops);
         for (root, shop) in shops.iter() {
             let session = sessions.iter().find(|session| session.root == *root);
@@ -250,7 +272,7 @@ pub fn agents_start(
     let workshop = all.start(window.label(), &root, events)?;
     let (keys, servers) = (Arc::clone(&all.keys), Arc::clone(&all.servers));
     workshop.equip(Tools { keys, servers }, trusts);
-    workshop.start_index();
+    workshop.use_project_index(all.project_index(&root, &projects));
     if let Some(live) = projects.if_started() {
         all.follow(&live.sessions());
     }

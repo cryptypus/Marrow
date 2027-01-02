@@ -195,20 +195,21 @@ export function SetUp() {
 
   const updateStatusText = (() => {
     if (updates.status === "checking") return "Checking…";
+    if (updates.status === "downloading") return "Preparing update…";
+    if (updates.status === "ready") return "Restart to update";
+    if (updates.status === "restarting") return "Restarting…";
     if (updates.status === "available" && updates.result) {
       return `v${updates.result.latestVersion} available`;
     }
-    if (updates.status === "upToDate" && updates.result) {
-      return `Up to date (v${updates.result.currentVersion})`;
-    }
+    if (updates.status === "upToDate") return "Up to date";
     if (updates.status === "error") return updates.error ?? "Check failed";
     return version ? `v${version}` : "Ready";
   })();
 
   const dotClass =
-    updates.status === "checking"
+    updates.status === "checking" || updates.status === "downloading"
       ? "bg-accent marrow-ob-pulse"
-      : updates.status === "upToDate" || updates.status === "available"
+      : updates.status === "upToDate" || updates.status === "available" || updates.status === "ready"
         ? "bg-added"
         : updates.status === "error"
           ? "bg-critical"
@@ -440,13 +441,13 @@ export function SetUp() {
                 className={`marrow-ob-panel${direction === "back" ? " back" : ""}`}
               >
                 <h1 className="m-0 text-[16.5px] font-semibold tracking-[-0.015em]">
-                  How should Marrow check for updates?
+                  How should Marrow handle updates?
                 </h1>
                 <div className="flex flex-col gap-1.5" role="radiogroup" aria-label="Updates">
                   <RadioChoice
                     checked={updateMode === "auto"}
                     label="Automatic"
-                    description="Check in the background and offer the installer when ready."
+                    description="Download updates in the background and ask when it’s time to restart."
                     onSelect={() => void changeSetting("marrow.updates.mode", "auto")}
                   />
                   <RadioChoice
@@ -486,11 +487,15 @@ export function SetUp() {
                   </span>
                   <button
                     type="button"
-                    disabled={updates.status === "checking"}
-                    onClick={() => runCommand("marrow.updates.check")}
+                    disabled={["checking", "downloading", "restarting"].includes(updates.status)}
+                    onClick={() =>
+                      runCommand(
+                        updates.status === "ready" ? "marrow.updates.restart" : "marrow.updates.check",
+                      )
+                    }
                     className="inline-flex h-6 items-center rounded-[3px] border border-border bg-panel px-2.5 text-xs text-primary hover:border-accent hover:bg-hover disabled:opacity-50"
                   >
-                    Check now
+                    {updates.status === "ready" ? "Restart Marrow" : "Check now"}
                   </button>
                 </div>
               </div>

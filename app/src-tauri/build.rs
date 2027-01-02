@@ -19,6 +19,7 @@ const COMMANDS: &[&str] = &[
     "search_text",
     "search_files",
     "search_cancel",
+    "project_imports",
     "shells",
     "terminal_start",
     "terminal_write",
@@ -144,6 +145,9 @@ const COMMANDS: &[&str] = &[
     "compiler_cancel_install",
     "compiler_smoke_test",
     "updates_check",
+    "updates_supported",
+    "updates_stage",
+    "updates_restart",
 ];
 
 fn main() {

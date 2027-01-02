@@ -41,3 +41,32 @@ it("preserves the server item and distinguishes a failed direction from an empty
     outgoing: [],
   });
 });
+
+it("opens incoming and outgoing sites in their caller files", async () => {
+  const neighbor = { ...item, name: "neighbor", uri: "file:///project/neighbor.ts" };
+  const second = { start: { line: 8, character: 6 }, end: { line: 8, character: 10 } };
+  const graph = await loadCalls(
+    {
+      request: <T>(method: string): Promise<T> => {
+        if (method === "textDocument/prepareCallHierarchy") return Promise.resolve([item] as T);
+        if (method === "callHierarchy/incomingCalls") {
+          return Promise.resolve([
+            { from: neighbor, fromRanges: [second, range] },
+            { from: neighbor, fromRanges: [range] },
+          ] as T);
+        }
+        return Promise.resolve([{ to: neighbor, fromRanges: [range] }] as T);
+      },
+    },
+    (uri) => new URL(uri).pathname,
+    "/project",
+    { path: "/project/handler.ts", line: 5, column: 3 },
+    item.uri,
+    new AbortController().signal,
+  );
+  expect(graph.incoming?.[0]?.sites).toEqual([
+    { path: "/project/neighbor.ts", line: 5, column: 3 },
+    { path: "/project/neighbor.ts", line: 9, column: 7 },
+  ]);
+  expect(graph.outgoing?.[0]?.sites).toEqual([{ path: "/project/handler.ts", line: 5, column: 3 }]);
+});

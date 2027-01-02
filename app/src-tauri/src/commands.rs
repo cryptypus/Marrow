@@ -14,6 +14,7 @@ use marrow_host::{
     compiler::{self, InstallItem, InstallProgress, ProjectToolchainReport},
     debuggers::{self, Debugger, Kind},
     files::{self, Stat},
+    index::imports,
     live::net::lock,
     platform,
     process::{self, Output, Run},
@@ -60,6 +61,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         search_text,
         search_files,
         search_cancel,
+        project_imports,
         shells,
         terminal_start,
         terminal_write,
@@ -185,6 +187,9 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         compiler_cancel_install,
         compiler_smoke_test,
         updates_check,
+        crate::updates::updates_supported,
+        crate::updates::updates_stage,
+        crate::updates::updates_restart,
     ]
 }
 
@@ -224,6 +229,29 @@ fn boot(
         folder,
         files,
     }
+}
+
+#[tauri::command(async)]
+fn project_imports(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+    agents: State<'_, agents::Agents>,
+    projects: State<'_, LiveProjects>,
+    windows: State<'_, Windows>,
+    path: String,
+) -> Result<imports::View> {
+    let folder = windows
+        .folder(window.label())
+        .ok_or_else(|| Error::unknown("Open a project first"))?;
+    let path = marrow_host::share::clean_path(&path)?;
+    let index = sessions.with(window.label(), |session| {
+        Arc::clone(
+            session
+                .index
+                .get_or_insert_with(|| agents.project_index(&folder, &projects)),
+        )
+    });
+    Ok(index.imports(&path))
 }
 
 /// Opens a folder in another window, or makes this window show it after it reloads.

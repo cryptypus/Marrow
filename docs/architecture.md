@@ -74,6 +74,16 @@ app/src-tauri/src/commands.rs ──► marrow-host ──► disk / processes /
 | **Languages & Debug** | Standard LSP (`vscode-languageserver-protocol`) and DAP adapters (`lldb-dap`, `debugpy`, `js-debug`, `dlv`) |
 | **Agents & MCP** | Local `127.0.0.1` authenticated bridge served by `marrow mcp` over stdio, plus direct Rust HTTP clients for Anthropic and OpenAI-compatible APIs |
 
+The Call Hierarchy tab uses language-server results for caller and callee
+definitions and for exact call-site links. Outgoing call sites open in the
+selected symbol's file. These are static source relationships and work with AI off.
+
+**Architecture: Inspect Imports** uses the shared local index to list static
+JavaScript and TypeScript imports and re-exports from saved files. The view works
+with AI off. It links requests to source and offers inferred destinations for
+unique relative file matches. It leaves package, alias and dynamic resolution
+to project tooling.
+
 ---
 
 ## Data & config locations

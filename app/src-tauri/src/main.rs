@@ -12,6 +12,7 @@ mod live;
 mod live_commands;
 mod session;
 mod tray;
+mod updates;
 mod windows;
 
 use std::process::ExitCode;
@@ -103,13 +104,20 @@ fn main() -> ExitCode {
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .manage(updates::Updates::default())
         .manage(Sessions::default())
         .manage(windows)
         .manage(projects)
         .manage(agents)
         .manage(marrow_host::local_models::LocalModels::default())
         .manage(tray::Shown::default())
-        .setup(move |app| Ok(windows::open_first(app.handle(), &arguments)?))
+        .setup(move |app| {
+            if updates::has_signing_key(app.handle()) {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
+            Ok(windows::open_first(app.handle(), &arguments)?)
+        })
         .on_window_event(|window, event| match event {
             WindowEvent::Resized(_) | WindowEvent::Moved(_) => windows::remember_place(window),
             WindowEvent::Destroyed => {

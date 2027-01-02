@@ -25,6 +25,7 @@ pub struct Session {
     pub servers: HashMap<u32, Arc<Server>>,
     pub searches: HashMap<u32, Cancel>,
     pub installs: HashMap<u32, Arc<AtomicBool>>,
+    pub index: Option<Arc<marrow_host::index::keeper::Keeper>>,
     /// Tasks and other programs that run to their end.
     pub runs: Arc<Families>,
 }

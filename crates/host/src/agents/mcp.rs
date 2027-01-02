@@ -5,7 +5,7 @@
 use std::{
     borrow::Cow,
     path::Path,
-    sync::{Arc, Once},
+    sync::{Arc, Once, atomic::{AtomicBool, Ordering}},
 };
 
 use rmcp::{
@@ -30,6 +30,7 @@ use crate::{Error, Result};
 struct Clerk {
     presence: Arc<Once>,
     visitor: Visitor,
+    listening: Arc<AtomicBool>,
 }
 
 fn described(tool: &Tool) -> McpTool {
@@ -54,6 +55,15 @@ fn how_to_wake(visitor: &Visitor, status: &str) -> String {
 }
 
 impl ServerHandler for Clerk {
+    async fn on_initialized(&self, _: rmcp::service::NotificationContext<RoleServer>) {
+        let visitor = self.visitor.clone();
+        let listening = Arc::clone(&self.listening);
+        self.presence.call_once(move || {
+            listening.store(true, Ordering::Release);
+            visitor.stay();
+        });
+    }
+
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("marrow", env!("CARGO_PKG_VERSION")))
@@ -85,6 +95,7 @@ impl ServerHandler for Clerk {
         let args = Value::Object(request.arguments.unwrap_or_default());
         let visitor = self.visitor.clone();
         let presence = Arc::clone(&self.presence);
+        let listening = Arc::clone(&self.listening);
         let session = serde_json::to_value(&context.meta)
             .ok()
             .and_then(|meta| wake::session_of(&visitor.program, &meta));
@@ -92,7 +103,10 @@ impl ServerHandler for Clerk {
             let mut reply = visitor.call_in(session, &name, args);
             // Tool discovery alone must not bring an agent back after startup.
             if !reply.is_error {
-                presence.call_once(|| visitor.clone().stay());
+                presence.call_once(|| {
+                    listening.store(true, Ordering::Release);
+                    visitor.clone().stay();
+                });
             }
             if name == "status" && !reply.is_error {
                 reply.text.push_str(&how_to_wake(&visitor, &reply.text));
@@ -121,6 +135,7 @@ pub fn serve(data_dir: &Path, program: &str, folder: &Path) -> Result<()> {
         let running = Clerk {
             visitor,
             presence: Arc::default(),
+            listening: Arc::default(),
         }
         .serve(stdio())
         .await

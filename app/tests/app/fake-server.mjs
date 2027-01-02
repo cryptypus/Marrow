@@ -90,9 +90,12 @@ const answers = {
   },
   "callHierarchy/incomingCalls": ({ item }) => [{
     from: { ...item, name: "caller", uri: item.uri.replace(/[^/]+$/, "other.fake") },
-    fromRanges: [item.range, item.range],
+    fromRanges: [item.range, { start: { line: 1, character: 2 }, end: { line: 1, character: 5 } }],
   }],
-  "callHierarchy/outgoingCalls": () => [],
+  "callHierarchy/outgoingCalls": ({ item }) => [{
+    to: { ...item, name: "callee", uri: item.uri.replace(/[^/]+$/, "other.fake") },
+    fromRanges: [{ start: { line: 1, character: 1 }, end: { line: 1, character: 4 } }],
+  }],
   shutdown: () => null,
 };
 

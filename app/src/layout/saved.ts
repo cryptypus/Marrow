@@ -102,9 +102,16 @@ function parseGroup(value: unknown): Group {
     const tab = object(item);
     // What these showed may be gone by the next start.
     if (
-      ["snapshotDiff", "versions", "work", "ai", "calls", "plugin", "pluginWebview"].includes(
-        string(object(tab["input"])["type"]),
-      )
+      [
+        "snapshotDiff",
+        "versions",
+        "work",
+        "ai",
+        "calls",
+        "imports",
+        "plugin",
+        "pluginWebview",
+      ].includes(string(object(tab["input"])["type"]))
     )
       continue;
     const input = parseInput(tab["input"]);

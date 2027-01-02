@@ -21,6 +21,9 @@ hex = "0.4.3"
 ignore = "0.4.35"
 keyring = { version = "3.6", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 notify = "9.0.1"
+oxc_allocator = "0.152.0"
+oxc_parser = { version = "0.152.0", default-features = false }
+oxc_span = "0.152.0"
 portable-pty = "0.9.0"
 rand = "0.8"
 rmp-serde = "1"

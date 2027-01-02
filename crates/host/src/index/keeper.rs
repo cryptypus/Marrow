@@ -17,6 +17,7 @@ use std::{
 use serde::Serialize;
 
 use super::{
+    imports,
     meaning::{self, Meaning},
     words::{self, FoundSymbol, Words},
 };
@@ -206,6 +207,32 @@ impl Keeper {
             .filter(|one| self.shared.may_show(&rules, &one.path))
             .take(most)
             .collect()
+    }
+
+    pub fn imports(&self, path: &str) -> imports::View {
+        if !imports::supported(path) {
+            return imports::View::Unsupported;
+        }
+        let shared = &self.shared;
+        let rules = shared.rules_now();
+        let metadata = share::place(&shared.root, path)
+            .ok()
+            .and_then(|place| fs::symlink_metadata(place).ok());
+        let Some(metadata) = metadata.filter(|file| file.is_file() && file.len() <= LARGEST) else {
+            return imports::View::Unavailable;
+        };
+        if !shared.may_show(&rules, path) {
+            return imports::View::Unavailable;
+        }
+        let stamp = (metadata.len(), share::modified(&metadata));
+        let parsed = read(&shared.words).imports(path, stamp);
+        match parsed {
+            None => imports::View::Indexing,
+            Some(parsed) => parsed.view(path, |target| {
+                shared.may_show(&rules, target)
+                    && share::place(&shared.root, target).is_ok_and(|place| place.is_file())
+            }),
+        }
     }
 
     pub fn by_meaning(&self, query: &str, most: usize, stop: &AtomicBool) -> Result<Vec<Hit>> {
@@ -713,9 +740,22 @@ mod tests {
         wait("it is as it is now", || {
             keeper.search("pear", 9).is_empty() && !keeper.search("plum", 9).is_empty()
         });
+        fs::rename(
+            place.root().join("src/new.rs"),
+            place.root().join("src/moved.rs"),
+        )
+        .unwrap();
+        wait("a renamed file is found only at its new path", || {
+            paths(&keeper.search("plum", 9)) == ["src/moved.rs"]
+                && keeper
+                    .symbols("plum", 9)
+                    .iter()
+                    .map(|hit| hit.path.as_str())
+                    .eq(["src/moved.rs"])
+        });
         fs::remove_dir_all(place.root().join("src")).unwrap();
         wait("a folder that went is forgotten", || {
-            keeper.search("plum", 9).is_empty()
+            keeper.search("plum", 9).is_empty() && keeper.symbols("plum", 9).is_empty()
         });
         // Left out from now on, even before it was looked through again.
         place.put("late.rs", "fn cherry() {}\n");
@@ -742,6 +782,44 @@ mod tests {
         fs::write(&kept, b"broken").unwrap();
         let keeper = place.keeper();
         wait("it is made anew", || !keeper.search("apple", 9).is_empty());
+    }
+
+    #[test]
+    fn imports_follow_source_and_target_changes() {
+        let place = Place::new(&[
+            ("src/main.ts", "import './one';\n"),
+            ("src/one.ts", "export {};\n"),
+            (".gitignore", "src/two.ts\n"),
+        ]);
+        let keeper = place.keeper();
+        let has_target = |expected| {
+            matches!(keeper.imports("src/main.ts"), imports::View::Ready { edges, .. }
+                if matches!(&edges[0].destination, imports::Destination::Local(path) if path == expected))
+        };
+        wait("the first import is indexed", || has_target("src/one.ts"));
+        fs::rename(
+            place.root().join("src/one.ts"),
+            place.root().join("src/two.ts"),
+        )
+        .unwrap();
+        place.put("src/main.ts", "import './two';\n");
+        wait(
+            "the changed request is indexed without linking an ignored target",
+            || {
+                matches!(keeper.imports("src/main.ts"), imports::View::Ready { edges, .. }
+                if edges[0].request.specifier.as_deref() == Some("./two")
+                    && matches!(edges[0].destination, imports::Destination::Unresolved))
+            },
+        );
+        place.put(".gitignore", "");
+        wait("the target is linkable after the ignore change", || {
+            has_target("src/two.ts")
+        });
+        fs::remove_file(place.root().join("src/main.ts")).unwrap();
+        assert!(matches!(
+            keeper.imports("src/main.ts"),
+            imports::View::Unavailable
+        ));
     }
 
     #[test]

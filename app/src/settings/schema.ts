@@ -298,11 +298,11 @@ export const SETTINGS = {
   },
   "marrow.updates.mode": {
     group: "Updates",
-    title: "Update checks",
+    title: "Updates",
     description:
-      "Automatic or notify checks GitHub Releases for newer versions. Manual only checks when you ask.",
+      "Automatic downloads signed updates and asks you to restart. Notify asks before downloading. Manual only checks when you ask.",
     type: "choice",
-    default: "manual",
+    default: "auto",
     options: {
       auto: "Automatic",
       notify: "Notify",

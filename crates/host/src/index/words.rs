@@ -4,7 +4,10 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::symbols::{self, Symbol, SymbolKind};
+use super::{
+    imports,
+    symbols::{self, Symbol, SymbolKind},
+};
 
 /// The size of a file and when it was changed.
 pub type Stamp = (u64, u64);
@@ -16,6 +19,7 @@ struct File {
     /// How many words it has, so that long files do not always win.
     length: u32,
     symbols: Vec<Symbol>,
+    imports: Option<imports::Parsed>,
 }
 
 /// What was read out of one file, made without holding anything up.
@@ -25,10 +29,11 @@ pub struct Read {
     words: HashMap<String, u8>,
     length: u32,
     symbols: Vec<Symbol>,
+    imports: Option<imports::Parsed>,
 }
 
 /// Changed when what is stored changes, so that an old one is made anew.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const LONGEST_WORD: usize = 64;
 /// More different words than this are in data, not in something people read.
 const MOST_WORDS: usize = 20_000;
@@ -118,6 +123,7 @@ pub fn read(path: &str, stamp: Stamp, text: &str) -> Read {
         words,
         length,
         symbols: symbols::symbols(path, text),
+        imports: imports::read(path, text),
     }
 }
 
@@ -165,6 +171,14 @@ impl Words {
         self.by_path.keys().map(String::as_str)
     }
 
+    pub(super) fn imports(&self, path: &str, stamp: Stamp) -> Option<imports::Parsed> {
+        let id = *self.by_path.get(path)?;
+        let file = self.files.get(id as usize)?.as_ref()?;
+        (file.stamp == stamp)
+            .then(|| file.imports.clone())
+            .flatten()
+    }
+
     pub fn add(&mut self, read: Read) {
         self.remove(&read.path);
         // Eight bits are for the count.
@@ -184,6 +198,7 @@ impl Words {
             stamp: read.stamp,
             length: read.length,
             symbols: read.symbols,
+            imports: read.imports,
         }));
     }
 

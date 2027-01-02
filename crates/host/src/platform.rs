@@ -422,6 +422,23 @@ fn with_ending(path: &Path) -> Option<PathBuf> {
     runnable.then(|| path.to_owned())
 }
 
+/// Linux package-manager installations are updated by their package manager.
+pub fn supports_self_update() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("APPIMAGE").is_some_and(|path| Path::new(&path).is_file())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+/// Windows must release the running executable before the installer can replace it.
+pub const fn update_needs_exit() -> bool {
+    cfg!(windows)
+}
+
 /// File endings for release installers on this system, most preferred first.
 pub fn installer_endings() -> &'static [&'static str] {
     #[cfg(windows)]

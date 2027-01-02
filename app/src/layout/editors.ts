@@ -25,6 +25,7 @@ export type EditorInput =
   /** A built-in web browser tab, usually opened beside code. */
   | { type: "browser"; id: number; url: string; viewport?: BrowserViewport }
   | { type: "calls"; target: CallTarget }
+  | { type: "imports"; path: string }
   | { type: "plugin"; id: string }
   | { type: "pluginWebview"; pluginId: string; viewId: string; title: string }
   | { type: "welcome" }
@@ -71,6 +72,7 @@ export function editorId(input: EditorInput): string {
   switch (input.type) {
     case "file":
     case "compare":
+    case "imports":
       return `${input.type}:${pathKey(input.path)}`;
     case "diff":
       return `diff:${input.staged ? "staged" : "changes"}:${pathKey(input.path)}`;
@@ -117,6 +119,8 @@ export function editorTitle(input: EditorInput): string {
       return browserTitle(input.url);
     case "calls":
       return `Calls · ${baseName(input.target.path)}`;
+    case "imports":
+      return `Imports · ${baseName(input.path)}`;
     case "plugin":
       return `Plugin: ${input.id}`;
     case "pluginWebview":

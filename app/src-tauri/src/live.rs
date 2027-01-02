@@ -55,7 +55,7 @@ struct Window {
 pub struct LiveProjects {
     data_dir: PathBuf,
     tailnet: Mutex<Option<Arc<dyn TailscaleProvider>>>,
-    live: OnceLock<Arc<Live>>,
+    live: Arc<OnceLock<Arc<Live>>>,
     windows: Arc<Mutex<HashMap<String, Window>>>,
     work: OnceLock<mpsc::Sender<Work>>,
     /// Whether projects stay live when the last window closes.
@@ -71,7 +71,7 @@ impl LiveProjects {
         Ok(Self {
             data_dir,
             tailnet: Mutex::new(Some(tailnet)),
-            live: OnceLock::new(),
+            live: Arc::default(),
             windows: Arc::default(),
             work: OnceLock::new(),
             keeps_running: AtomicBool::new(true),
@@ -98,6 +98,23 @@ impl LiveProjects {
 
     pub fn if_started(&self) -> Option<&Arc<Live>> {
         self.live.get()
+    }
+
+    pub fn index_filter(&self, root: PathBuf) -> marrow_host::index::keeper::Filter {
+        let live = Arc::downgrade(&self.live);
+        Arc::new(move || {
+            let Some(live) = live.upgrade() else {
+                return share::FilterConfig::default();
+            };
+            live.get()
+                .and_then(|live| {
+                    live.sessions()
+                        .into_iter()
+                        .find(|session| session.root == root)
+                })
+                .map(|session| session.filter())
+                .unwrap_or_default()
+        })
     }
 
     pub fn session(&self, id: &str) -> Result<Arc<Session>> {

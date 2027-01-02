@@ -5,6 +5,7 @@ import type { CallTarget } from "../languages/calls";
 import { callHierarchyAvailable } from "../languages/servers";
 import { activePath, useEditors } from "../stores/editors";
 import { projectRoot } from "../stores/project";
+import { isInside } from "../utils/paths";
 
 export const useArchitecture = create<{ revision: number }>()(() => ({ revision: 0 }));
 
@@ -17,6 +18,24 @@ function atCursor(): CallTarget | undefined {
 }
 
 export function registerArchitectureCommands() {
+  registerCommand("marrow.architecture.imports", {
+    category: "Architecture",
+    title: "Inspect Imports",
+    enabled: () => projectRoot() !== null,
+    run: () => {
+      const root = projectRoot();
+      const path = activePath();
+      if (!root || !path || !isInside(path, root)) {
+        throw new Error("Open a source file in the current project to inspect imports.");
+      }
+      useEditors.getState().open({ type: "imports", path });
+    },
+  });
+  registerCommand("marrow.architecture.refreshImports", {
+    title: "Refresh Imports",
+    hidden: true,
+    run: () => useArchitecture.setState(({ revision }) => ({ revision: revision + 1 })),
+  });
   registerCommand("marrow.architecture.calls", {
     category: "Architecture",
     title: "Explore Calls at Cursor",
