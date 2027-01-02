@@ -16,7 +16,7 @@ use marrow_host::{
     files::{self, Stat},
     index::imports,
     live::net::lock,
-    platform,
+    platform::{self, family::Families},
     process::{self, Output, Run},
     search::{self, Cancel, FileMatches, Scope, TextQuery},
     server::{Program, Server, ServerEvent},
@@ -105,6 +105,7 @@ pub fn handler() -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
         terminal_kill,
         find_program,
         run,
+        run_cancel,
         server_start,
         server_connect,
         debugger_find,
@@ -602,17 +603,38 @@ fn run(
     sessions: State<'_, Sessions>,
     projects: State<'_, LiveProjects>,
     run: Run,
+    id: Option<u32>,
 ) -> Result<Output> {
     const REPLACES: [&str; 6] = ["checkout", "switch", "pull", "revert", "merge", "stash"];
     if run.program == "git" && run.args.iter().any(|arg| REPLACES.contains(&arg.as_str())) {
         projects.goes_back(&run.cwd);
     }
     if run.program == "git" {
-        // Ending it halfway could leave the repository locked.
-        return process::run(&run);
+        let Some(id) = id else {
+            // Ending it halfway could leave the repository locked.
+            return process::run(&run);
+        };
+        // A clone can be cancelled, and then its partial folder is removed by the window.
+        let family = Arc::new(Families::default());
+        sessions.with(window.label(), |session| {
+            session.runs_to_cancel.insert(id, Arc::clone(&family));
+        });
+        let result = process::run_among(&run, Some(&family));
+        sessions.with(window.label(), |session| {
+            session.runs_to_cancel.remove(&id);
+        });
+        return result;
     }
     let runs = sessions.with(window.label(), |session| Arc::clone(&session.runs));
     process::run_among(&run, Some(&runs))
+}
+
+#[tauri::command(async)]
+fn run_cancel(window: WebviewWindow, sessions: State<'_, Sessions>, id: u32) {
+    let family = sessions.with(window.label(), |session| session.runs_to_cancel.remove(&id));
+    if let Some(family) = family {
+        family.end();
+    }
 }
 
 #[tauri::command(async)]

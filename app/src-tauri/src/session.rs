@@ -28,6 +28,8 @@ pub struct Session {
     pub index: Option<Arc<marrow_host::index::keeper::Keeper>>,
     /// Tasks and other programs that run to their end.
     pub runs: Arc<Families>,
+    /// Programs that can be ended while they run, by the number the window gave them.
+    pub runs_to_cancel: HashMap<u32, Arc<Families>>,
 }
 
 impl Drop for Session {

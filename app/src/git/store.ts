@@ -20,6 +20,8 @@ interface GitState {
   folders: Record<string, ChangeKind>;
   /** What is being done that takes a while, such as pushing. */
   busy: string | undefined;
+  /** Ends what is running, when it can be ended, such as a clone. */
+  cancel: (() => Promise<void>) | undefined;
   /** Counts refreshes, for those who read more than the status. */
   revision: number;
 }
@@ -31,13 +33,19 @@ export const useGit = create<GitState>()(() => ({
   byPath: {},
   folders: {},
   busy: undefined,
+  cancel: undefined,
   revision: 0,
 }));
 
 export class GitError extends Error {}
 
 /** Runs Git without letting it ask anything, because nobody could answer. */
-export async function git(args: string[], input?: string, cwd?: string): Promise<RunOutput> {
+export async function git(
+  args: string[],
+  input?: string,
+  cwd?: string,
+  id?: number,
+): Promise<RunOutput> {
   const folder = cwd ?? useGit.getState().top ?? projectRoot();
   if (folder === null) throw new GitError("No folder is open.");
   const env = { GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C.UTF-8" };
@@ -55,12 +63,18 @@ export async function git(args: string[], input?: string, cwd?: string): Promise
     cwd: folder,
     env,
     ...(input === undefined ? {} : { input }),
+    ...(id === undefined ? {} : { id }),
   });
 }
 
 /** Runs Git and fails with its own words if it does. */
-export async function gitOk(args: string[], input?: string, cwd?: string): Promise<string> {
-  const { code, stdout, stderr } = await git(args, input, cwd);
+export async function gitOk(
+  args: string[],
+  input?: string,
+  cwd?: string,
+  id?: number,
+): Promise<string> {
+  const { code, stdout, stderr } = await git(args, input, cwd, id);
   log("Git", `> git ${args.join(" ")}\n${stderr}`);
   if (code === 0) return stdout;
   const words = (stderr || stdout).trim().replaceAll(/^(?:error|fatal): /gm, "");

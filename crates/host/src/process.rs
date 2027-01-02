@@ -138,4 +138,24 @@ mod tests {
         };
         assert_eq!(run(&missing).unwrap_err().code, ErrorCode::NotFound);
     }
+
+    #[test]
+    fn a_program_among_families_ends_when_they_end() {
+        use std::sync::Arc;
+
+        let families = Arc::new(Families::default());
+        let sleeper = Run {
+            program: "node".into(),
+            args: vec!["-e".into(), "setTimeout(() => {}, 20000)".into()],
+            ..Run::default()
+        };
+        let there = Arc::clone(&families);
+        let began = std::time::Instant::now();
+        let running = thread::spawn(move || run_among(&sleeper, Some(&there)));
+        thread::sleep(std::time::Duration::from_millis(400));
+        families.end();
+        let output = running.join().unwrap().unwrap();
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+        assert_ne!(output.code, Some(0));
+    }
 }

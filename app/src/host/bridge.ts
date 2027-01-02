@@ -110,6 +110,8 @@ export interface RunRequest {
   cwd: string;
   env?: Record<string, string>;
   input?: string;
+  /** Ends it while it runs, through `cancelRun`. */
+  id?: number;
 }
 
 export interface RunOutput {
@@ -647,7 +649,8 @@ export const host = {
   killTerminal: (id: number) => invoke<void>("terminal_kill", { id }),
 
   findProgram: (name: string) => invoke<string | null>("find_program", { name }),
-  run: (run: RunRequest) => invoke<RunOutput>("run", { run }),
+  run: ({ id, ...run }: RunRequest) => invoke<RunOutput>("run", { run, id: id ?? null }),
+  cancelRun: (id: number) => invoke<void>("run_cancel", { id }),
 
   startServer: (
     id: number,

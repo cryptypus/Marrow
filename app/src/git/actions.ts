@@ -1,9 +1,9 @@
 /** What a user can do with a repository. Every one fails with Git's own words. */
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
-import { host } from "../host/bridge";
+import { host, nextId } from "../host/bridge";
 import { openFolder, saveAll } from "../stores/files";
-import { confirmDone } from "../stores/notifications";
+import { confirmDone, notify } from "../stores/notifications";
 import { ask, askText, pick } from "../stores/overlay";
 import { projectRoot, useProject } from "../stores/project";
 import { join } from "../utils/paths";
@@ -202,11 +202,25 @@ export async function clone(address?: string) {
   if (parent === null) return;
   const name = /([^/:\\]+?)(?:\.git)?[/\\]*$/.exec(url.trim())?.[1] ?? "repository";
   const target = join(parent, name);
-  useGit.setState({ busy: `Cloning ${name}` });
+  const id = nextId();
+  let cancelled = false;
+  useGit.setState({
+    busy: `Cloning ${name}`,
+    cancel: async () => {
+      cancelled = true;
+      await host.cancelRun(id);
+    },
+  });
   try {
-    await gitOk(["clone", "--", url.trim(), target], undefined, parent);
+    await gitOk(["clone", "--", url.trim(), target], undefined, parent, id);
+  } catch (error) {
+    if (!cancelled) throw error;
+    // What the clone wrote is only a part of the repository, so it goes.
+    await host.delete(target, { recursive: true, toBin: true }).catch(() => undefined);
+    notify(`Cancelled cloning ${name}`);
+    return;
   } finally {
-    useGit.setState({ busy: undefined });
+    useGit.setState({ busy: undefined, cancel: undefined });
   }
   await openFolder(target);
 }
