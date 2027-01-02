@@ -5,6 +5,7 @@ import {
   Columns2,
   FileCheck2,
   FileDiff,
+  FolderOpen,
   GitCompareArrows,
   Globe,
   Keyboard,
@@ -484,6 +485,15 @@ function NoEditor() {
   const root = useProject((state) => state.root);
   return (
     <div className="grid h-full place-content-center">
+      <button
+        type="button"
+        data-project-drop=""
+        className="mb-6 flex items-center justify-center gap-3 rounded-lg border border-dashed border-[var(--control-border)] px-6 py-5 text-secondary hover:border-accent hover:text-primary"
+        onClick={() => runCommand("vscode.openFolder")}
+      >
+        <FolderOpen size={20} />
+        Drop a project folder here
+      </button>
       <dl className="grid grid-cols-[auto_auto] gap-x-6 gap-y-2 text-secondary">
         <Suggestion command="workbench.action.showCommands" text="All commands" />
         {root === null ? (

@@ -253,7 +253,7 @@ function Question({ overlay }: { overlay: OverlayOf<"ask"> }) {
   return (
     <div className="space-y-4">
       <Dialog.Title className="font-semibold wrap-anywhere">{title}</Dialog.Title>
-      <p className="wrap-anywhere">{message}</p>
+      <p className="wrap-anywhere whitespace-pre-wrap">{message}</p>
       <Buttons>
         <button type="button" className="button" onClick={close}>
           Cancel

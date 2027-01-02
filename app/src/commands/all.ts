@@ -1,7 +1,7 @@
 /** Every command of Marrow. Import this once, before anything runs one. */
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 
 import {
   createSnapshotNow,
@@ -638,7 +638,22 @@ const naming = (kind: "newFile" | "newFolder") => async (target?: string) => {
 
 /** Cut or copied in the explorer, until it is pasted. */
 let clipboard: { paths: string[]; cut: boolean } | undefined;
+/** Recheck on paste because the system clipboard can change while the menu is open. */
+async function pasteSource() {
+  if (useProject.getState().boot.platform !== "win32") return clipboard;
+  const pending = clipboard;
+  const files = await host.clipboardFiles();
+  if (files.length) return { paths: files, cut: false };
+  if (!pending) return undefined;
+  const text = (await navigator.clipboard.readText()).replaceAll("\r\n", "\n");
+  return clipboard === pending && text === pending.paths.join("\n") ? pending : undefined;
+}
+
 const take = (cut: boolean) => () => {
+  if (!cut && useProject.getState().boot.platform === "win32") {
+    clipboard = undefined;
+    return host.copyFilesToClipboard(chosen());
+  }
   clipboard = { paths: chosen(), cut };
   return navigator.clipboard.writeText(clipboard.paths.join("\n"));
 };
@@ -711,9 +726,11 @@ registerCommands("Files", {
     hidden: true,
     run: async () => {
       const folder = await targetFolder();
-      if (!clipboard || folder === undefined) return;
-      const { paths, cut } = clipboard;
-      if (cut) clipboard = undefined;
+      if (folder === undefined) return;
+      const source = await pasteSource();
+      if (!source) throw new Error("Copy files or folders before pasting here.");
+      const { paths, cut } = source;
+      if (cut && source === clipboard) clipboard = undefined;
       await (cut ? moveInto(paths, folder) : copyInto(paths, folder));
     },
   },
@@ -1111,7 +1128,15 @@ registerCommands("Preferences", {
       ),
   },
 });
+const repository = "https://github.com/cryptypus/Marrow";
 registerCommands("Help", {
+  "marrow.help.github": { title: "Marrow on GitHub", run: () => openUrl(repository) },
+  "marrow.help.docs": { title: "Documentation", run: () => openUrl(repository + "#docs") },
+  "marrow.help.releases": { title: "Release Notes", run: () => openUrl(repository + "/releases") },
+  "marrow.help.issues": {
+    title: "Report an Issue",
+    run: () => openUrl(repository + "/issues/new"),
+  },
   "workbench.action.showWelcomePage": {
     title: "Welcome",
     run: () => editors().open({ type: "welcome" }),
@@ -1136,9 +1161,23 @@ registerCommands("Help", {
     run: async () => {
       const { version, platform, windowsBuild } = useProject.getState().boot;
       const system = windowsBuild ? `Windows build ${windowsBuild}` : platform;
-      const text = `Version ${version}, ${system}`;
-      const choice = await ask("Marrow", text, [{ id: "copy", label: "Copy", primary: true }]);
-      if (choice) await navigator.clipboard.writeText(`Marrow ${text}`);
+      const runtime = navigator.userAgent.match(/(?:Edg|Chrome)\/[\d.]+/)?.[0];
+      const text = [
+        "A desktop code editor for local projects, collaboration and AI agents.",
+        "",
+        `Version ${version}`,
+        `System: ${system}`,
+        `Runtime: Tauri 2${runtime ? " · " + runtime : ""}`,
+        "Built with Rust, React, TypeScript and Monaco Editor",
+        "",
+        repository,
+      ].join("\n");
+      const choice = await ask("About Marrow", text, [
+        { id: "github", label: "View on GitHub" },
+        { id: "copy", label: "Copy details", primary: true },
+      ]);
+      if (choice === "copy") await navigator.clipboard.writeText(`Marrow\n${text}`);
+      if (choice === "github") await openUrl(repository);
     },
   },
 });
@@ -1485,5 +1524,5 @@ registerBrowserCommands();
 registerDebugCommands(showView);
 registerViewerCommands();
 registerPluginCommands();
-setCanPaste(() => clipboard !== undefined);
+setCanPaste(async () => (await pasteSource()) !== undefined);
 defineMenus();

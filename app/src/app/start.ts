@@ -1,6 +1,6 @@
 /** Starts everything in the order it depends on each other. */
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { TauriEvent } from "@tauri-apps/api/event";
+import { copyInto } from "../stores/fileOperations";
 
 import "../commands/all";
 
@@ -40,7 +40,7 @@ import { ask } from "../stores/overlay";
 import { useProject } from "../stores/project";
 import { flushSession, startSession, useSession } from "../stores/session";
 import { loadSettings, setting, settingsChanged, useSettings } from "../stores/settings";
-import { loadTree, treeChanged } from "../stores/tree";
+import { expand, loadTree, treeChanged } from "../stores/tree";
 import { restyleTerminals } from "../terminals/terminals";
 import { startUpdateChecks } from "../updates/store";
 import { activePatterns } from "../utils/globs";
@@ -113,29 +113,45 @@ export async function start() {
   });
 
   // The terminal panel may be open from last time and needs a shell at once.
-  const [shells] = await Promise.all([
-    host.shells(),
-    startSession(),
-    watchDisk(refreshGit()),
-  ]);
+  const [shells] = await Promise.all([host.shells(), startSession(), watchDisk(refreshGit())]);
   useProject.setState({ shells });
   openTargets(boot.files);
   // Files named on the command line, while their folder is already open here.
   void getCurrentWindow().listen<Target[]>("open-files", ({ payload }) => openTargets(payload));
-  run(() =>
-    getCurrentWindow().listen<{ paths: string[]; position: { x: number; y: number } }>(
-      TauriEvent.DRAG_DROP,
-      ({ payload: { paths, position } }) => {
-        const group = document
-          .elementFromPoint(
-            position.x / window.devicePixelRatio,
-            position.y / window.devicePixelRatio,
-          )
-          ?.closest<HTMLElement>("[data-group]")?.dataset["group"];
-        runCommand("marrow.files.openDropped", { paths, ...(group ? { group } : {}) });
-      },
-    ),
-  );
+  let highlighted: Element | undefined;
+  await getCurrentWindow().onDragDropEvent(({ payload }) => {
+    highlighted?.removeAttribute("data-file-drop");
+    highlighted = undefined;
+    if (payload.type === "leave") return;
+    const { x, y } = payload.position;
+    const hit = document.elementFromPoint(x / window.devicePixelRatio, y / window.devicePixelRatio);
+    const tree = hit?.closest('[data-view="explorer"] [role="tree"]');
+    if (tree && root) {
+      if (hit?.closest("input")) return;
+      const row = hit?.closest<HTMLElement>("[data-row]");
+      if (payload.type !== "drop") {
+        highlighted = row ?? tree;
+        highlighted.setAttribute("data-file-drop", "copy");
+        return;
+      }
+      const path = row?.dataset.row;
+      const folder = path ? (row.hasAttribute("aria-expanded") ? path : parentOf(path)) : root;
+      if (payload.paths.length && isInside(folder, root)) {
+        run(async () => {
+          await copyInto(payload.paths, folder);
+          if (folder !== root) await expand(folder);
+        });
+      }
+      return;
+    }
+    if (payload.type !== "drop") {
+      highlighted = document.body;
+      highlighted.setAttribute("data-file-drop", "open");
+      return;
+    }
+    const group = hit?.closest<HTMLElement>("[data-group]")?.dataset["group"];
+    runCommand("marrow.files.openDropped", { paths: payload.paths, ...(group ? { group } : {}) });
+  });
   if (allTabs(useEditors.getState().layout).length === 0 && root === null) {
     const { welcomed } = useSession.getState();
     useEditors.getState().open({ type: welcomed ? "welcome" : "setup" });

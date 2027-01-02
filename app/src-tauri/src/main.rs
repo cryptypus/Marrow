@@ -2,7 +2,10 @@
 //! windows and passes requests to it.
 
 // Release builds should not open a console window next to the application.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(
+    any(not(debug_assertions), feature = "custom-protocol"),
+    windows_subsystem = "windows"
+)]
 
 mod agents;
 mod arguments;

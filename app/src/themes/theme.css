@@ -1,5 +1,36 @@
 @import "tailwindcss";
 
+[data-file-drop] {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+body[data-file-drop] [data-project-drop] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--sidebar);
+}
+
+body:has([data-file-drop="copy"])::after,
+body[data-file-drop]:not(:has([data-project-drop]))::after {
+  content: "Open files or project folder";
+  position: fixed;
+  top: 3rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1100;
+  pointer-events: none;
+  background: var(--background);
+  color: var(--accent);
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 8px 16px;
+}
+
+body:has([data-file-drop="copy"])::after {
+  content: "Copy into project";
+}
+
 /* Dark, Mirage and Light are Ayu's colours. See ayu.ts, which has those of code and terminal. */
 :root {
   color-scheme: dark;

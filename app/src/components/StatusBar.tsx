@@ -30,6 +30,7 @@ import { isMac } from "../stores/project";
 import { useViewers } from "../viewers/active";
 import { menuFor } from "../menus/registry";
 import { Menu } from "./Menu";
+import { partMenu } from "./parts";
 import { Hint } from "./Hint";
 import { Confirmation } from "./Notifications";
 
@@ -76,7 +77,13 @@ function Repository() {
   if (!hasStatus) return null;
   return (
     <>
-      <Menu entries={() => menuFor("git.branch", { branch })}>
+      <Menu
+        entries={(target) => [
+          ...menuFor("git.branch", { branch }),
+          "separator",
+          { label: "Customize Status Bar", items: partMenu(target) },
+        ]}
+      >
         <span className="flex h-full">
           <Item part="status.branch" hint="Switch branch" command="git.checkout">
             <GitBranch size={13} />

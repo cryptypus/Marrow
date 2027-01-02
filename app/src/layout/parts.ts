@@ -103,7 +103,7 @@ export const PART_NAMES = Object.fromEntries(
   ]),
 ) as Record<Part, string>;
 
-export const isPart = (name: string): name is Part => name in PART_NAMES;
+export const isPart = (name: string): name is Part => Object.hasOwn(PART_NAMES, name);
 
 export const barOf = (part: Part) => part.split(".")[0] as Bar;
 

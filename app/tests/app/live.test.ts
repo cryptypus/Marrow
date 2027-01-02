@@ -221,18 +221,29 @@ describe.concurrent("live projects", () => {
     await ben.page.keyboard.press("q");
     await until(async () => (await text(ana)).includes("FULL SCREEN"), false);
     await until(() => text(ben), /[>$] ?$/);
+    // Poll inside each webview so the stress test does not transfer the entire
+    // workbench state and 200 terminal lines over CDP every 100 ms.
+    const waitForLastRow = async (app: Someone, timeout: number) => {
+      const id = (await state(app)).terminals.at(-1)!.id;
+      await app.page.waitForFunction(
+        (terminal) => /row 149999 /.test(window.marrow.terminal(terminal)),
+        id,
+        { polling: 500, timeout },
+      );
+    };
     const start = Date.now();
     await ben.page.keyboard.type("node flood.cjs\r");
-    // Windows' own console layer needs eight seconds locally and longer on a 4-core CI VM.
-    await until(() => text(ben), /row 149999 /, 100_000);
+    // Windows CI reached about 146k rows in 100 s. Keep the viewer's
+    // catch-up deadline separate from the time spent producing the output.
+    await waitForLastRow(ben, 130_000);
     const own = Date.now() - start;
-    await until(() => text(ana), /row 149999 /, 30_000);
+    await waitForLastRow(ana, 30_000);
     console.log(
       `fast output: ${own} ms at its owner, ${Date.now() - start} ms where it is watched`,
     );
     expect(ana.problems).toEqual([]);
     expect(ben.problems).toEqual([]);
-  });
+  }, 200_000);
 
   it("keeps both versions of the same lines, and lets one be chosen", async () => {
     const { net, root, there, ana, ben } = await twoPeople({ "a.txt": "one\ntwo\nthree\n" });
