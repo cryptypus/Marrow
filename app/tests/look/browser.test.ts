@@ -37,6 +37,7 @@ describe("the side browser", () => {
       "http://127.0.0.1:" + port + "/tests/look/browser-page.html",
     ), PORT);
 
+    expect(await page.locator("iframe").getAttribute("sandbox")).toBe("allow-scripts allow-forms");
     const viewport = page.getByRole("combobox", { name: "Browser viewport" });
     const frame = page.frameLocator("iframe");
     await frame.locator("#heading").waitFor();

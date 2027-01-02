@@ -451,7 +451,7 @@ fn bootstrap_rustup(
     let installer_name = if platform::IS_WINDOWS {
         "rustup-init.exe"
     } else {
-        "rustup-init.sh"
+        "rustup-init"
     };
     let installer_path = staging.join(installer_name);
     progress(InstallProgress::Step {
@@ -472,39 +472,41 @@ fn bootstrap_rustup(
     progress(InstallProgress::Step {
         item_id: "rust-compiler".to_owned(),
         tool: "rustup-init".to_owned(),
+        stage: "verifying".to_owned(),
+        percent: 45,
+        detail: "Verifying rustup-init SHA-256 checksum".to_owned(),
+    });
+    let bytes = fs::read(&installer_path)?;
+    let Some(expected) = fetch_official_sha256(url) else {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(Error::new(
+            ErrorCode::NoPermissions,
+            format!("Could not verify SHA-256 checksum for rustup-init ({url})"),
+        ));
+    };
+    verify_sha256(&bytes, &expected).inspect_err(|_| {
+        let _ = fs::remove_dir_all(&staging);
+    })?;
+    progress(InstallProgress::Step {
+        item_id: "rust-compiler".to_owned(),
+        tool: "rustup-init".to_owned(),
         stage: "installing".to_owned(),
         percent: 60,
         detail: format!("Installing Rust ({channel}) via rustup-init"),
     });
-    let out = if platform::IS_WINDOWS {
-        process::run(&process::Run {
-            program: installer_path.to_string_lossy().into_owned(),
-            args: vec![
-                "-y".to_owned(),
-                "--no-modify-path".to_owned(),
-                "--default-toolchain".to_owned(),
-                channel.to_owned(),
-            ],
-            cwd: platform::home(),
-            env: HashMap::new(),
-            input: None,
-        })
-    } else {
-        let _ = platform::set_executable(&installer_path, true);
-        process::run(&process::Run {
-            program: "sh".to_owned(),
-            args: vec![
-                installer_path.to_string_lossy().into_owned(),
-                "-y".to_owned(),
-                "--no-modify-path".to_owned(),
-                "--default-toolchain".to_owned(),
-                channel.to_owned(),
-            ],
-            cwd: platform::home(),
-            env: HashMap::new(),
-            input: None,
-        })
-    };
+    let _ = platform::set_executable(&installer_path, true);
+    let out = process::run(&process::Run {
+        program: installer_path.to_string_lossy().into_owned(),
+        args: vec![
+            "-y".to_owned(),
+            "--no-modify-path".to_owned(),
+            "--default-toolchain".to_owned(),
+            channel.to_owned(),
+        ],
+        cwd: platform::home(),
+        env: HashMap::new(),
+        input: None,
+    });
     let _ = fs::remove_dir_all(&staging);
     let out = out?;
     if out.code != Some(0) {

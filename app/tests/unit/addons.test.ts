@@ -70,6 +70,12 @@ framework = arduino
     });
     expect(envs[1]?.name).toBe("uno");
     expect(envs[1]?.board).toBe("uno");
+
+    // Unsafe environment names with shell metacharacters are rejected (F-02).
+    const malicious = parsePlatformIoIni(
+      "[env:esp32; calc.exe]\nboard = esp32dev\n[env:bad && whoami]\nboard = uno\n[env:-flag]\nboard = uno\n",
+    );
+    expect(malicious).toEqual([]);
   });
 });
 

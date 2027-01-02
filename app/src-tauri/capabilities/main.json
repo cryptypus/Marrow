@@ -59,6 +59,7 @@
     "allow-terminal-kill",
     "allow-find-program",
     "allow-run",
+    "allow-run-cancel",
     "allow-server-start",
     "allow-server-connect",
     "allow-debugger-find",

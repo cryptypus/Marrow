@@ -34,6 +34,14 @@ export const usePlatformIoState = create<PlatformIoStore>()(() => ({
 let registered = false;
 let unsubProject: (() => void) | null = null;
 
+const SAFE_ENV_NAME = /^[A-Za-z0-9._-]{1,64}$/;
+const SAFE_LIB_SPEC = /^[A-Za-z0-9._/@^~+-]{1,128}$/;
+
+/** Returns true only for safe PlatformIO environment names (no shell metacharacters). */
+export function isSafePlatformIoEnvName(name: string): boolean {
+  return SAFE_ENV_NAME.test(name) && !name.startsWith("-");
+}
+
 /** Parses `platformio.ini` `[env:*]` sections into structured environment descriptors. */
 export function parsePlatformIoIni(text: string): PlatformIoEnv[] {
   const envs: PlatformIoEnv[] = [];
@@ -49,7 +57,7 @@ export function parsePlatformIoIni(text: string): PlatformIoEnv[] {
       currentListKey = null;
       if (section.startsWith("env:")) {
         const name = section.slice(4).trim();
-        if (name) {
+        if (isSafePlatformIoEnvName(name)) {
           current = { name, libDeps: [], buildFlags: [] };
           envs.push(current);
           continue;
@@ -141,6 +149,10 @@ async function runPioInTerminal(args: string[], label: string) {
     return;
   }
   const { activeEnv } = usePlatformIoState.getState();
+  if (activeEnv && !isSafePlatformIoEnvName(activeEnv)) {
+    notify(`Refusing unsafe PlatformIO environment name: ${activeEnv}`);
+    return;
+  }
   const fullArgs = activeEnv ? [...args, "-e", activeEnv] : args;
   useShell.getState().showPanel("terminal");
   const id = await newTerminal();
@@ -157,6 +169,10 @@ async function runPioCommand(args: string[], label: string) {
     return;
   }
   const { activeEnv } = usePlatformIoState.getState();
+  if (activeEnv && !isSafePlatformIoEnvName(activeEnv)) {
+    notify(`Refusing unsafe PlatformIO environment name: ${activeEnv}`);
+    return;
+  }
   const fullArgs = activeEnv ? [...args, "-e", activeEnv] : args;
   try {
     const out = await host.run({ program: "pio", args: fullArgs, cwd: root });
@@ -269,7 +285,12 @@ export function activatePlatformIoAddon() {
         action: "Install",
       });
       if (!lib?.trim()) return;
-      await runPioInTerminal(["pkg", "install", "-l", lib.trim()], `Installing ${lib.trim()}`);
+      const spec = lib.trim();
+      if (!SAFE_LIB_SPEC.test(spec)) {
+        notify("Invalid library specifier: contains unsafe characters.");
+        return;
+      }
+      await runPioInTerminal(["pkg", "install", "-l", spec], `Installing ${spec}`);
     },
   });
   void refreshPlatformIoProject();

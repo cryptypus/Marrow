@@ -30,6 +30,30 @@ pub type Sink = Arc<dyn Fn(Signal) + Send + Sync>;
 /// Connections that nobody was let in with yet.
 const STRANGERS: usize = 64;
 
+/// Owned by the greeting closure, including while the OS is starting its thread.
+struct GreetingSlot(Arc<AtomicUsize>);
+
+impl GreetingSlot {
+    fn reserve(count: &Arc<AtomicUsize>) -> Option<Self> {
+        // The count protects capacity only. No connection data is published here.
+        let mut used = count.load(Ordering::Relaxed);
+        while used < STRANGERS {
+            match count.compare_exchange_weak(used, used + 1, Ordering::Relaxed, Ordering::Relaxed)
+            {
+                Ok(_) => return Some(Self(Arc::clone(count))),
+                Err(actual) => used = actual,
+            }
+        }
+        None
+    }
+}
+
+impl Drop for GreetingSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// A project that someone else has live.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,7 +85,7 @@ pub struct Live {
     status: Mutex<Option<(Instant, TailscaleStatus)>>,
     /// Computers that did not answer, and when to ask them again.
     silent: Mutex<HashMap<IpAddr, (Instant, u32)>>,
-    strangers: AtomicUsize,
+    strangers: Arc<AtomicUsize>,
     is_looking: AtomicBool,
     is_closed: AtomicBool,
     /// Where backups of the user's other devices are kept.
@@ -82,7 +106,7 @@ impl Live {
             names: Mutex::default(),
             status: Mutex::default(),
             silent: Mutex::default(),
-            strangers: AtomicUsize::new(0),
+            strangers: Arc::new(AtomicUsize::new(0)),
             is_looking: AtomicBool::new(false),
             is_closed: AtomicBool::new(false),
             backups: dir.with_file_name("received-backups"),
@@ -571,14 +595,16 @@ impl Live {
                         thread::sleep(Duration::from_millis(50));
                         continue;
                     };
-                    if live.strangers.load(Ordering::Relaxed) >= STRANGERS {
+                    let Some(slot) = GreetingSlot::reserve(&live.strangers) else {
                         continue;
-                    }
-                    live.strangers.fetch_add(1, Ordering::Relaxed);
-                    thread::spawn(move || {
+                    };
+                    let started = thread::Builder::new().spawn(move || {
+                        let _slot = slot;
                         live.greet(stream).ok();
-                        live.strangers.fetch_sub(1, Ordering::Relaxed);
                     });
+                    if started.is_err() {
+                        thread::sleep(Duration::from_millis(50));
+                    }
                 }
             })?;
         Ok(address)
@@ -998,6 +1024,38 @@ fn is_id(id: &str) -> bool {
 
 fn same_folder(a: &Path, b: &Path) -> bool {
     a == b || same_file::is_same_file(a, b).unwrap_or(false)
+}
+
+#[cfg(test)]
+#[test]
+fn greeting_slots_bound_concurrent_attempts_and_reopen() {
+    let count = Arc::new(AtomicUsize::new(0));
+    let held: Vec<_> = (1..STRANGERS)
+        .map(|_| GreetingSlot::reserve(&count).unwrap())
+        .collect();
+    let barrier = std::sync::Barrier::new(4);
+    let winners = thread::scope(|scope| {
+        let attempts: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    GreetingSlot::reserve(&count)
+                })
+            })
+            .collect();
+        attempts
+            .into_iter()
+            .filter_map(|attempt| attempt.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(winners.len(), 1);
+    assert!(GreetingSlot::reserve(&count).is_none());
+    drop(winners);
+    // A failed spawn drops its closure without calling it.
+    let slot = GreetingSlot::reserve(&count).unwrap();
+    drop(move || drop(slot));
+    drop(held);
+    assert_eq!(count.load(Ordering::Relaxed), 0);
 }
 
 #[cfg(test)]

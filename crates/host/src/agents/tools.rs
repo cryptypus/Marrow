@@ -312,16 +312,21 @@ fn version(text: &str) -> String {
     digest
 }
 
+/// Neutralizes opening and closing trust tags inside untrusted text.
+fn escape_delimiters(text: &str) -> String {
+    text.replace("</from", "<\u{200b}/from")
+        .replace("<from", "<\u{200b}from")
+        .replace("</direction", "<\u{200b}/direction")
+        .replace("<direction", "<\u{200b}direction")
+}
+
 /// Words of someone else, so that nobody takes them for the user's or Marrow's.
 fn quoted(who: &str, text: &str) -> String {
     let who: String = who
         .chars()
         .filter(|letter| !matches!(letter, '<' | '>' | '\n'))
         .collect();
-    format!(
-        "<from {who}>{}</from>",
-        text.replace("</from", "<\u{200b}/from")
-    )
+    format!("<from {who}>{}</from>", escape_delimiters(text))
 }
 
 /// Words of someone whom the owner lets direct this agent.
@@ -332,7 +337,7 @@ fn directed(code: &str, who: &str, text: &str) -> String {
         .collect();
     format!(
         "<direction {code} from {who}>{}</direction>",
-        text.replace("</direction", "<\u{200b}/direction")
+        escape_delimiters(text)
     )
 }
 

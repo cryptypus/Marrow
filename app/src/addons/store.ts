@@ -1,11 +1,9 @@
 import { create } from "zustand";
 
-import { host, messageOf } from "../host/bridge";
+import { messageOf } from "../host/bridge";
 import { confirmDone, notify } from "../stores/notifications";
 import { ask } from "../stores/overlay";
-import { projectRoot } from "../stores/project";
-import { join } from "../utils/paths";
-import { BUILTIN_CATALOG, REPO_RAW_BASE, type AddonCatalogEntry } from "./catalog";
+import { BUILTIN_CATALOG, fetchAddonManifest, REPO_RAW_BASE, type AddonCatalogEntry } from "./catalog";
 import { activateGitLensAddon, deactivateGitLensAddon } from "./gitlens";
 import { activatePlatformIoAddon, deactivatePlatformIoAddon } from "./platformio";
 
@@ -146,29 +144,12 @@ export function restoreInstalledAddons() {
   }
 }
 
-async function fetchManifestRaw(entry: AddonCatalogEntry): Promise<{ raw: string; source: string }> {
-  const root = projectRoot();
-  if (root) {
-    try {
-      const bytes = await host.read(join(root, entry.manifestPath));
-      return { raw: new TextDecoder().decode(bytes), source: `local:${entry.manifestPath}` };
-    } catch {
-      // Not in the Marrow repo; fall back to GitHub raw.
-    }
-  }
-  const url = `${REPO_RAW_BASE}/${entry.manifestPath}`;
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Could not fetch ${entry.name} from ${url} (HTTP ${response.status}).`);
-  }
-  return { raw: await response.text(), source: url };
-}
-
 /** Downloads an addon manifest from the repository, asks the user to approve its permissions, and activates it. */
 export async function installAddon(entry: AddonCatalogEntry, skipConfirm = false): Promise<boolean> {
   useAddons.setState({ installingId: entry.id });
   try {
-    const { raw, source } = await fetchManifestRaw(entry);
+    const source = `${REPO_RAW_BASE}/${entry.manifestPath}`;
+    const raw = await fetchAddonManifest(entry);
     const manifest = parseAddonManifest(raw);
 
     if (!skipConfirm) {

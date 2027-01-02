@@ -3,6 +3,7 @@
 //! Nothing here knows about the window, so all of it can be tested on its own. Differences
 //! between systems live in [`platform`] and, for deleting to the bin, in [`files`].
 
+pub mod addons;
 pub mod agents;
 pub mod backup;
 pub mod compiler;

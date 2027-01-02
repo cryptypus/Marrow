@@ -30,6 +30,7 @@ const COMMANDS: &[&str] = &[
     "terminal_kill",
     "find_program",
     "run",
+    "run_cancel",
     "server_start",
     "server_connect",
     "debugger_find",

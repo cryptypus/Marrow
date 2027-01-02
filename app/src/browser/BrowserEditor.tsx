@@ -11,7 +11,7 @@ import { type BrowserInput, setBrowserUrl } from "./layout";
 import { browserTitle, normalizeBrowserUrl } from "./url";
 import { BROWSER_VIEWPORTS, isBrowserViewport } from "./viewport";
 
-const SANDBOX = "allow-scripts allow-forms allow-same-origin allow-popups allow-modals";
+const SANDBOX = "allow-scripts allow-forms";
 
 function isSafeExternalUrl(raw: string): string | undefined {
   const url = normalizeBrowserUrl(raw);

@@ -286,16 +286,24 @@ pub fn uv_archive_target() -> (&'static str, &'static str) {
     }
 }
 
-/// Official `rustup-init` download URL for this OS and architecture.
+/// Official static `rustup-init` binary URL with published `.sha256` sidecar for this OS/arch.
 pub fn rustup_init_url() -> &'static str {
     if IS_WINDOWS {
         if IS_ARM64 {
-            "https://win.rustup.rs/aarch64"
+            "https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe"
         } else {
-            "https://win.rustup.rs/x86_64"
+            "https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe"
         }
+    } else if IS_MACOS {
+        if IS_ARM64 {
+            "https://static.rust-lang.org/rustup/dist/aarch64-apple-darwin/rustup-init"
+        } else {
+            "https://static.rust-lang.org/rustup/dist/x86_64-apple-darwin/rustup-init"
+        }
+    } else if IS_ARM64 {
+        "https://static.rust-lang.org/rustup/dist/aarch64-unknown-linux-gnu/rustup-init"
     } else {
-        "https://sh.rustup.rs"
+        "https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init"
     }
 }
 
@@ -486,7 +494,22 @@ pub fn add_to_user_path(dirs: &[PathBuf]) -> crate::Result<Vec<PathBuf>> {
             } else {
                 format!("{existing}\n{block}")
             };
-            std::fs::write(&profile, updated)?;
+            if updated == existing {
+                continue;
+            }
+            // Keep a one-time backup before Marrow's first edit, then replace atomically.
+            if profile.is_file() {
+                let backup = profile.with_extension("marrow.bak");
+                if !backup.exists() {
+                    let _ = std::fs::copy(&profile, &backup);
+                }
+            }
+            let tmp = profile.with_extension(format!("marrow.tmp.{}", std::process::id()));
+            std::fs::write(&tmp, &updated)?;
+            if let Err(err) = std::fs::rename(&tmp, &profile) {
+                let _ = std::fs::remove_file(&tmp);
+                return Err(err.into());
+            }
         }
         Ok(existing_dirs)
     }

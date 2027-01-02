@@ -1,10 +1,6 @@
-import { host, messageOf } from "../host/bridge";
-import { parseManifest } from "../plugins/manifest";
-import { enabledManifests, usePlugins } from "../plugins/store";
-import { projectRoot } from "../stores/project";
-import { join } from "../utils/paths";
-import { activateGitLensAddon, deactivateGitLensAddon } from "./gitlens";
-import { activatePlatformIoAddon, deactivatePlatformIoAddon } from "./platformio";
+import bundledCatalog from "../../../addons/catalog.json?raw";
+import gitlens from "../../../addons/gitlens/addon.json?raw";
+import platformio from "../../../addons/platformio/addon.json?raw";
 
 export interface AddonCatalogEntry {
   id: string;
@@ -91,68 +87,48 @@ export function parseAddonCatalog(raw: string): AddonCatalog {
   };
 }
 
-async function readLocalText(relPath: string): Promise<string | null> {
-  const root = projectRoot();
-  if (!root) return null;
-  try {
-    const bytes = await host.read(join(root, relPath));
-    return new TextDecoder().decode(bytes);
-  } catch {
-    return null;
-  }
-}
+// The repository may change independently of the native runtimes in this build.
+const manifests = new Map([
+  ["gitlens", gitlens],
+  ["platformio", platformio],
+]);
 
-/** Loads the addon catalog from the local repo if open, then GitHub raw, falling back to the built-in index. */
-export async function loadAddonCatalog(): Promise<AddonCatalog> {
-  const local = await readLocalText("addons/catalog.json");
-  if (local) {
-    try {
-      return parseAddonCatalog(local);
-    } catch {
-      // Fall through to remote/built-in catalog.
-    }
-  }
+async function verifiedText(path: string, expected: string): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
   try {
-    const response = await fetch(`${REPO_RAW_BASE}/addons/catalog.json`);
-    if (response.ok) {
-      return parseAddonCatalog(await response.text());
-    }
-  } catch {
-    // Offline or blocked; use built-in catalog metadata.
-  }
-  return BUILTIN_CATALOG;
-}
-
-/** Fetches the standalone addon manifest JSON from the local repo or GitHub raw. */
-export async function fetchAddonManifest(entry: AddonCatalogEntry): Promise<string> {
-  const local = await readLocalText(entry.manifestPath);
-  if (local) {
-    parseManifest(local);
-    return local;
-  }
-  const url = `${REPO_RAW_BASE}/${entry.manifestPath}`;
-  let response: Response;
-  try {
-    response = await fetch(url);
-  } catch (error) {
-    throw new Error(`Could not download ${entry.name} from ${url}: ${messageOf(error)}`, {
-      cause: error,
+    const response = await fetch(`${REPO_RAW_BASE}/${path}`, {
+      signal: controller.signal,
+      redirect: "error",
+      credentials: "omit",
     });
+    if (!response.ok) throw new Error(`Addon download failed (HTTP ${response.status}).`);
+    const raw = await response.text();
+    if (raw.replaceAll("\r\n", "\n") !== expected.replaceAll("\r\n", "\n")) {
+      throw new Error("Repository metadata differs from this Marrow build. Check for updates.");
+    }
+    return raw;
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error("Addon download timed out.", { cause: error });
+    throw error;
+  } finally {
+    clearTimeout(timer);
   }
-  if (!response.ok) {
-    throw new Error(`Could not download ${entry.name} (HTTP ${response.status}).`);
-  }
-  const text = await response.text();
-  parseManifest(text);
-  return text;
 }
 
-/** Activates or deactivates repo addon runtime modules based on currently enabled plugins. */
-export function syncActiveAddons(state = usePlugins.getState()) {
-  const enabledIds = new Set(enabledManifests(state).map((m) => m.id));
-  if (enabledIds.has("platformio")) activatePlatformIoAddon();
-  else deactivatePlatformIoAddon();
+export async function loadAddonCatalog(): Promise<AddonCatalog> {
+  try {
+    return parseAddonCatalog(await verifiedText("addons/catalog.json", bundledCatalog));
+  } catch {
+    return parseAddonCatalog(bundledCatalog);
+  }
+}
 
-  if (enabledIds.has("gitlens")) activateGitLensAddon();
-  else deactivateGitLensAddon();
+export async function fetchAddonManifest(entry: AddonCatalogEntry): Promise<string> {
+  const known = parseAddonCatalog(bundledCatalog).addons.find((item) => item.id === entry.id);
+  const expected = manifests.get(entry.id);
+  if (!known || !expected || known.manifestPath !== entry.manifestPath || known.version !== entry.version) {
+    throw new Error("Unknown addon or version.");
+  }
+  return verifiedText(known.manifestPath, expected);
 }
