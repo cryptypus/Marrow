@@ -4,6 +4,7 @@ import { attachAgentLayer } from "../agents/cursors";
 import { attachReviewLayer } from "../agents/reviewLayer";
 import { type DocumentInput, modelOf, openDocument, useDocuments } from "../documents/documents";
 import { editorId, focusGroup } from "../layout/editors";
+import { attachCoverage } from "../testing/coverageView";
 import { attachDebugLayer } from "../debug/marks";
 import { markChanges } from "../git/gutter";
 import { attachLiveLayer } from "../live/cursors";
@@ -44,6 +45,7 @@ export function CodeEditor({ group, input }: { group: string; input: DocumentInp
     const detachAgents = attachAgentLayer(created);
     const detachReview = attachReviewLayer(created);
     markChanges(created);
+    const detachCoverage = attachCoverage(created);
     const detachDebug = attachDebugLayer(created);
     created.onDidFocusEditorWidget(() => {
       setActiveEditor(created);
@@ -73,6 +75,7 @@ export function CodeEditor({ group, input }: { group: string; input: DocumentInp
       detachLive();
       detachAgents();
       detachReview();
+      detachCoverage();
       detachDebug();
       unregister();
       created.dispose();

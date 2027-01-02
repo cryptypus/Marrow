@@ -13,6 +13,8 @@ import {
   runCurrentFileTests,
 } from "./store";
 
+import { loadCoverage, useCoverage } from "./coverageView";
+
 const hasProject = () => projectRoot() !== null;
 
 export function registerTestingCommands(showView: (view: "testing") => void) {
@@ -23,6 +25,19 @@ export function registerTestingCommands(showView: (view: "testing") => void) {
         showView("testing");
         void discoverTests();
       },
+    },
+    "testing.loadCoverage": {
+      title: "Open LCOV Report",
+      enabled: hasProject,
+      run: async () => {
+        await loadCoverage();
+        if (useCoverage.getState().report) showView("testing");
+      },
+    },
+    "testing.clearCoverage": {
+      title: "Clear Test Coverage",
+      enabled: () => !!useCoverage.getState().report,
+      run: () => useCoverage.setState({ report: null }),
     },
     "testing.refreshTests": {
       title: "Refresh Tests",

@@ -7,9 +7,16 @@ import {
   toggleLineCommentResolved,
   useLineComments,
 } from "../../src/testing/comments";
-import { parseLcov } from "../../src/testing/coverage";
+import { coverageKey, parseLcov } from "../../src/testing/coverage";
 
 describe("Coverage LCOV parser", () => {
+  it("matches relative and absolute paths and ignores invalid line records", () => {
+    expect(coverageKey("/work", "./src/a.ts")).toBe(coverageKey("/work", "/work/src/a.ts"));
+    const report = parseLcov("SF:a.ts\nDA:0,0\nDA:2,\nDA:3,-1\nDA:4,0\nDA:5,1");
+    expect(report.linesFound).toBe(2);
+    expect(report.files[0]?.uncoveredLines).toEqual([4]);
+  });
+
   it("parses file and summary line/branch coverage", () => {
     const lcov = `
 TN:

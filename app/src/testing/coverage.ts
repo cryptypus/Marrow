@@ -1,3 +1,10 @@
+import { join, pathKey } from "../utils/paths";
+
+export function coverageKey(root: string, file: string) {
+  const absolute = /^(?:[A-Za-z]:[\\/]|\/|\\\\)/.test(file);
+  return pathKey(absolute ? file : join(root, file.replace(/^(\.\/)+/, "")));
+}
+
 export interface FileCoverage {
   file: string;
   linesHit: number;
@@ -37,7 +44,13 @@ export function parseLcov(text: string): CoverageSummary {
       const [lineNumRaw, hitsRaw] = line.slice(3).split(",");
       const lineNum = Number(lineNumRaw);
       const hits = Number(hitsRaw);
-      if (Number.isFinite(lineNum) && Number.isFinite(hits)) {
+      if (
+        Number.isSafeInteger(lineNum) &&
+        lineNum > 0 &&
+        hitsRaw?.trim() &&
+        Number.isSafeInteger(hits) &&
+        hits >= 0
+      ) {
         current.linesFound++;
         if (hits > 0) current.linesHit++;
         else current.uncoveredLines.push(lineNum);

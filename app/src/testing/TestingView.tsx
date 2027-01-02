@@ -1,5 +1,7 @@
 import {
+  ChartNoAxesColumn,
   CheckCircle2,
+  X,
   ChevronDown,
   ChevronRight,
   Circle,
@@ -14,6 +16,8 @@ import {
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { runCommand } from "../commands/registry";
+import { useCoverage } from "./coverageView";
 import { IconButton } from "../components/IconButton";
 import type { ViewProps } from "../components/Sidebar";
 import { run } from "../stores/notifications";
@@ -56,12 +60,12 @@ export function TestingView({ tools }: ViewProps) {
   const { suites, discovering, running, selectedCaseId } = useTesting();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const root = projectRoot();
+  const coverage = useCoverage((s) => s.report?.summary);
 
   useEffect(() => {
-    if (root && suites.length === 0 && !discovering) {
-      void discoverTests();
-    }
-  }, [root, suites.length, discovering]);
+    const current = useTesting.getState();
+    if (root && !current.suites.length && !current.discovering) void discoverTests();
+  }, [root]);
 
   if (!root) {
     return (
@@ -72,9 +76,7 @@ export function TestingView({ tools }: ViewProps) {
   }
 
   const counts = testCounts(suites);
-  const selectedCase = suites
-    .flatMap((s) => s.cases)
-    .find((c) => c.id === selectedCaseId);
+  const selectedCase = suites.flatMap((s) => s.cases).find((c) => c.id === selectedCaseId);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -100,6 +102,11 @@ export function TestingView({ tools }: ViewProps) {
               onClick={() => run(() => discoverTests())}
             />
             <IconButton
+              label="Open LCOV Report"
+              icon={ChartNoAxesColumn}
+              onClick={() => runCommand("testing.loadCoverage")}
+            />
+            <IconButton
               label="Clear test results"
               icon={Eraser}
               disabled={running || counts.total === 0}
@@ -109,6 +116,19 @@ export function TestingView({ tools }: ViewProps) {
           tools,
         )}
 
+      {coverage && (
+        <div className="flex items-center gap-2 border-b border-border px-3 py-1 text-xs">
+          <span className="flex-1">
+            Lines {coverage.linesHit}/{coverage.linesFound} ({coverage.linePercent}%)
+            {coverage.branchesFound > 0 && ` · Branches ${coverage.branchPercent}%`}
+          </span>
+          <IconButton
+            label="Clear Test Coverage"
+            icon={X}
+            onClick={() => runCommand("testing.clearCoverage")}
+          />
+        </div>
+      )}
       {counts.total > 0 && (
         <div className="flex flex-none items-center gap-3 border-b border-border px-3 py-1.5 text-[11px] text-secondary">
           <span className="text-added">{counts.passed} passed</span>
@@ -138,9 +158,7 @@ export function TestingView({ tools }: ViewProps) {
                     type="button"
                     aria-label={isCollapsed ? `Expand ${suite.label}` : `Collapse ${suite.label}`}
                     className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                    onClick={() =>
-                      setCollapsed((cur) => ({ ...cur, [suite.id]: !isCollapsed }))
-                    }
+                    onClick={() => setCollapsed((cur) => ({ ...cur, [suite.id]: !isCollapsed }))}
                   >
                     {isCollapsed ? (
                       <ChevronRight size={13} className="flex-none text-secondary" />
