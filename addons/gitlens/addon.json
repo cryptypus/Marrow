@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "gitlens",
+  "name": "GitLens",
+  "version": "1.0.0",
+  "publisher": "Marrow Addons",
+  "repository": "https://github.com/cryptypus/Marrow",
+  "description": "Git supercharged (GitInsight engine): live inline Monaco line blame, status bar blame, file & line history, diff vs HEAD, 80-commit graph, branch comparison, contributors, and stashes.",
+  "permissions": [
+    "files:project",
+    "git:read",
+    "git:write",
+    "clipboard",
+    "notifications"
+  ],
+  "readme": "# GitLens Addon for Marrow\n\nSupercharges Git workflows inside Marrow using lock-free, bounded GitInsight queries:\n\n- **Live Inline Blame & Status Bar**: faded ghost text at the end of the active editor line + clickable status bar blame.\n- **File History, Line History, Diff vs HEAD & Commit Graph**: browse commits, view diffs, and inspect an 80-commit ASCII graph.\n- **Compare Branches, Contributors & Stashes**: compare any Git range, list contributors, and apply stashes."
+}

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "repository": "https://github.com/cryptypus/Marrow",
+  "addons": [
+    {
+      "id": "platformio",
+      "name": "PlatformIO",
+      "version": "1.0.0",
+      "author": "Marrow Addons",
+      "description": "Embedded development for ESP32, Arduino, STM32, RP2040 and more: platformio.ini environments, Build, Upload, Clean, Test, Serial Monitor, Device List, and Library Manager.",
+      "manifestPath": "addons/platformio/addon.json",
+      "tags": ["embedded", "iot", "microcontroller", "arduino", "esp32", "platformio"]
+    },
+    {
+      "id": "gitlens",
+      "name": "GitLens",
+      "version": "1.0.0",
+      "author": "Marrow Addons",
+      "description": "Git supercharged: current-line blame, file and line history, commit details, branch comparison, repository contributors, and stash inspector.",
+      "manifestPath": "addons/gitlens/addon.json",
+      "tags": ["git", "blame", "history", "commits", "contributors", "stashes"]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "platformio",
+  "name": "PlatformIO",
+  "version": "1.0.0",
+  "publisher": "Marrow Addons",
+  "repository": "https://github.com/cryptypus/Marrow",
+  "description": "Embedded development with platformio.ini environments, status bar Build/Upload/Clean/Monitor controls, Test, Device List, and Library Manager.",
+  "permissions": [
+    "files:project",
+    "process:spawn",
+    "terminal",
+    "notifications"
+  ],
+  "readme": "# PlatformIO Addon for Marrow\n\nProvides embedded development workflows powered by the PlatformIO CLI (`pio`):\n\n- **Environment detection**: parses `[env:*]` sections from `platformio.ini` (platform, board, framework, monitor speed, upload port).\n- **Status bar controls**: shows active environment, Build, Upload, Clean, and Serial Monitor directly in the status bar when `platformio.ini` is present.\n- **Build / Upload / Clean / Test / Monitor / Devices / Libraries**: full PlatformIO command suite."
+}

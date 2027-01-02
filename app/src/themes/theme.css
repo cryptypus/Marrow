@@ -396,6 +396,11 @@ body:has([data-file-drop="copy"])::after {
     bottom: auto;
   }
 
+  .coverage-missed {
+    border-left: 3px solid var(--critical);
+    pointer-events: none;
+  }
+
   /* Beside the numbers, where the program should stop. */
   .breakpoint {
     display: grid;
@@ -900,6 +905,14 @@ body:has([data-file-drop="copy"])::after {
     color: var(--who);
     text-align: right;
     white-space: nowrap;
+    pointer-events: none;
+  }
+
+  /* GitLens addon inline blame ghost text. */
+  .marrow-gitlens-blame {
+    color: var(--text-secondary);
+    opacity: 0.65;
+    font-style: italic;
     pointer-events: none;
   }
 }

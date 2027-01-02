@@ -1,5 +1,6 @@
 import { type ComponentType, useState } from "react";
 
+import { AddonsView } from "../addons/AddonsView";
 import { AgentsView } from "../agents/AgentsView";
 import { BackupsView } from "../backups/BackupsView";
 import { CompilersView } from "../compilers/CompilersView";
@@ -27,6 +28,7 @@ const CONTENT: Record<ViewId, ComponentType<ViewProps>> = {
   git: GitView,
   debug: DebugView,
   testing: TestingView,
+  addons: AddonsView,
   plugins: PluginsView,
   live: LiveView,
   agents: AgentsView,

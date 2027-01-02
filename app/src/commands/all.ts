@@ -104,6 +104,7 @@ import { copyPaths, copyRelativePaths, setCanPaste } from "../menus/fileMenus";
 import { copy } from "../utils/copy";
 import { EDITOR_COMMANDS } from "./editorCommands";
 import { cycleRegion, reveal } from "./regions";
+import { registerAddonCommands } from "../addons/commands";
 import { registerAgentCommands } from "./agentCommands";
 import { registerArchitectureCommands } from "../architecture/commands";
 import { registerBrowserCommands } from "./browserCommands";
@@ -1019,6 +1020,12 @@ const unstaged = () => allChanges().filter(({ staged }) => !staged);
 
 registerCommands("Git", {
   "git.clone": { title: "Clone…", run: () => git.clone() },
+  "git.cancel": {
+    title: "Cancel",
+    hidden: true,
+    enabled: () => useGit.getState().cancel !== undefined,
+    run: () => useGit.getState().cancel?.(),
+  },
   "marrow.git.toggle": {
     title: "Turn Source Control On or Off",
     run: () => changeSetting("git.enabled", !setting("git.enabled")),
@@ -1527,6 +1534,7 @@ registerBrowserCommands();
 registerDebugCommands(showView);
 registerEnvironmentCommands();
 registerTestingCommands(showView);
+registerAddonCommands(showView);
 registerSessionCommands();
 registerViewerCommands();
 registerPluginCommands();

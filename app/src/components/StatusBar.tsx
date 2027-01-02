@@ -11,6 +11,7 @@ import {
 import { type ReactNode, useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import { AddonStatusBar } from "../addons/AddonStatusBar";
 import { runCommand } from "../commands/registry";
 import { useCompilers } from "../compilers/store";
 import type { Part } from "../layout/parts";
@@ -53,6 +54,7 @@ export function StatusBar() {
           </span>
         )}
         <span className="flex-1" />
+        <AddonStatusBar />
         <PluginButtons place="statusBar" />
         <Confirmation />
         <ViewerStatus />
@@ -110,12 +112,25 @@ function Repository() {
   );
 }
 
-const Busy = ({ label }: { label: string }) => (
-  <span className="flex items-center gap-1.5 px-1.5">
-    <LoaderCircle size={12} className="motion-safe:animate-spin" />
-    {label}
-  </span>
-);
+const Busy = ({ label }: { label: string }) => {
+  const cancel = useGit((state) => state.cancel);
+  return (
+    <span className="flex items-center gap-1.5 px-1.5">
+      <LoaderCircle size={12} className="motion-safe:animate-spin" />
+      {label}
+      {cancel && (
+        <button
+          type="button"
+          data-part="status.cancel"
+          className="underline hover:text-primary"
+          onClick={() => runCommand("git.cancel")}
+        >
+          Cancel
+        </button>
+      )}
+    </span>
+  );
+};
 
 function ProblemCount() {
   const errors = useProblems((state) => state.errors);

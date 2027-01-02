@@ -4,6 +4,7 @@ export const VIEWS = [
   "git",
   "debug",
   "testing",
+  "addons",
   "plugins",
   "live",
   "agents",
