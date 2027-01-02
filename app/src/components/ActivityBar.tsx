@@ -4,6 +4,7 @@ import {
   Bot,
   Bug,
   Files,
+  FlaskConical,
   GitBranch,
   type LucideIcon,
   Search,
@@ -22,6 +23,7 @@ import { ProfileAvatar } from "../live/Faces";
 import { loadProfile, useProfile } from "../live/profile";
 import { useLive } from "../live/store";
 import { useShell } from "../stores/shell";
+import { testCounts, useTesting } from "../testing/store";
 import { Hint } from "./Hint";
 
 export const VIEW_INFO: Record<ViewId, { title: string; icon: LucideIcon; command: string }> = {
@@ -29,6 +31,7 @@ export const VIEW_INFO: Record<ViewId, { title: string; icon: LucideIcon; comman
   search: { title: "Search", icon: Search, command: "workbench.view.search" },
   git: { title: "Source control", icon: GitBranch, command: "workbench.view.scm" },
   debug: { title: "Run and debug", icon: Bug, command: "workbench.view.debug" },
+  testing: { title: "Testing", icon: FlaskConical, command: "workbench.view.testing" },
   plugins: { title: "Plugins", icon: Blocks, command: "workbench.view.extensions" },
   live: { title: "Live", icon: Users, command: "marrow.view.live" },
   agents: { title: "Agents", icon: Bot, command: "marrow.view.agents" },
@@ -53,6 +56,7 @@ export function ActivityBar() {
     view ? view.questions.length + toReview(view).length : 0,
   );
   const missingTools = useCompilers((state) => state.report?.installPlan.length ?? 0);
+  const failedTests = useTesting((state) => testCounts(state.suites).failed);
   const profile = useProfile((state) => state.profile);
   const profileOpen = useProfile((state) => state.open);
   useEffect(() => {
@@ -116,6 +120,15 @@ export function ActivityBar() {
                   className="absolute right-1.5 bottom-1.5 min-w-4 rounded-full bg-accent px-1 text-center text-[10px] leading-4 font-semibold text-on-accent"
                 >
                   {forAgents > 99 ? "99+" : forAgents}
+                </span>
+              )}
+              {view === "testing" && failedTests > 0 && (
+                <span
+                  aria-hidden
+                  data-part="activity.badges"
+                  className="absolute right-1.5 bottom-1.5 min-w-4 rounded-full bg-critical px-1 text-center text-[10px] leading-4 font-semibold text-on-accent"
+                >
+                  {failedTests > 99 ? "99+" : failedTests}
                 </span>
               )}
               {view === "compilers" && missingTools > 0 && (

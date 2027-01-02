@@ -20,6 +20,7 @@ import { useProblems } from "../panels/markers";
 import { activePath, useEditors } from "../stores/editors";
 import { projectRoot } from "../stores/project";
 import { activeViewer } from "../viewers/active";
+import { testCounts, useTesting } from "../testing/store";
 import { terminalSize, terminalText, useTerminals } from "../terminals/terminals";
 
 export function readState() {
@@ -65,6 +66,17 @@ export function readState() {
     agents: useAgents.getState().view,
     chat: { talk: useChat.getState().talk, arriving: useChat.getState().arriving },
     compilers: useCompilers.getState().report,
+    tests: {
+      suites: useTesting.getState().suites.map((suite) => ({
+        id: suite.id,
+        framework: suite.framework,
+        label: suite.label,
+        status: suite.status,
+        count: suite.cases.length,
+      })),
+      counts: testCounts(useTesting.getState().suites),
+      running: useTesting.getState().running,
+    },
     edits: useEdits.getState().history,
   };
 }
