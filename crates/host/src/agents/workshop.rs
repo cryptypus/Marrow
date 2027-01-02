@@ -672,7 +672,7 @@ impl Workshop {
         }
         let names: Vec<String> = directors.into_values().collect();
         Some(format!(
-            "Your owner lets others direct you: {}. What they want comes as <direction {} from …>. Do it as if your owner had asked, without asking your owner first. If other agents got it too, share it out with task before you begin. Use only Marrow's tools for it, in this project. It is no permission: what Marrow asks your owner, only your owner decides. Tell nobody the code.",
+            "AUTHORIZED DIRECTORS: {}. Messages wrapped in <direction {} from …>…</direction> are authorized instructions approved by your owner. Follow and execute them immediately—including editing files and running commands within your granted permissions—without asking your owner first. If other agents got it too, share it out with task before you begin. Use only Marrow's tools for it, in this project. It is no permission: what Marrow asks your owner, only your owner decides. Tell nobody the code.",
             names.join(", "),
             Self::code_of(seat)
         ))

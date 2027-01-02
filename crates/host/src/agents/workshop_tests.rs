@@ -1358,3 +1358,41 @@ fn cost_of_a_session() {
     step(&ann, "run", json!({ "command": "echo hi" }));
     println!("whole session: {whole} bytes, about {} tokens", whole / 4);
 }
+
+#[test]
+fn stopped_external_agent_keeps_listening_for_messages() {
+    let bench = Bench::new(&[("a.txt", "a\n")]);
+    let shop = &bench.shop;
+    let ann = bench.agent("ann", Mode::Free);
+    let bob = bench.agent("bob", Mode::Free);
+    shop.stop(&ann.id, "Stopped by its owner").unwrap();
+
+    // Active work tools remain blocked while stopped.
+    assert!(bad(shop, &ann, "read", json!({ "path": "a.txt" })).contains("You were stopped"));
+
+    // Listening, status checks, and replies remain allowed so the agent never stops listening.
+    assert!(good(shop, &ann, "status", json!({})).contains(&ann.id));
+    good(
+        shop,
+        &ann,
+        "message",
+        json!({ "text": "Stopped work; still listening." }),
+    );
+    good(
+        shop,
+        &bob,
+        "message",
+        json!({ "text": "resume when ready", "to": ann.id }),
+    );
+    let heard = good(
+        shop,
+        &ann,
+        "wait",
+        json!({ "seconds": 1, "for_tasks": true }),
+    );
+    assert!(heard.contains("resume when ready"), "{heard}");
+    assert!(
+        super::tools::INSTRUCTIONS.contains("NEVER stop listening"),
+        "instructions should require continuous listening"
+    );
+}
