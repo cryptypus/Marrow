@@ -18,13 +18,13 @@ const PROGRAM = ["a = 1", "b = 2", "call", "a += b", "say a", "function", "b += 
 const script = join(import.meta.dirname, "../fake-debugger.mjs");
 
 /** A folder to debug in, and the debugger as a program, as it would be installed. */
-function prepare() {
+function prepare(request: "launch" | "attach" = "launch") {
   const root = project({
     "main.fake": PROGRAM.join("\n"),
     ".vscode/launch.json": `{
       // As VS Code writes it
       "configurations": [
-        { "name": "Main", "type": "lldb", "request": "launch", "program": "\${workspaceFolder}/main.fake" },
+        { "name": "Main", "type": "lldb", "request": "${request}", "${request === "attach" ? "sourcePath" : "program"}": "\${workspaceFolder}/main.fake" },
       ],
     }`,
   });
@@ -37,6 +37,22 @@ function prepare() {
 }
 
 describe("the debugger", { concurrent: true, timeout: 90_000 }, () => {
+  it("attaches to the scripted target and pauses at a breakpoint", async () => {
+    const { root, settings } = prepare("attach");
+    const app = await launchAs(network(1), 0, [root], undefined, settings);
+    await open(app, join(root, "main.fake"));
+    await app.page.locator(".view-line", { hasText: "a += b" }).click();
+    await app.page.keyboard.press("F9");
+    await until(async () => (await state(app)).debug.breakpoints[0]?.line, 4);
+    await run(app, "workbench.action.debug.start");
+    await app.page.getByRole("button", { name: "Trust this folder" }).click();
+    await until(async () => (await state(app)).debug.frame?.line, 4);
+    await run(app, "workbench.action.debug.stop");
+    await until(async () => (await state(app)).debug.state, "inactive");
+    expect(app.problems).toEqual([]);
+    await app.close();
+  });
+
   it("stops where it was asked to, steps, shows values, and ends", async () => {
     const { root, settings } = prepare();
     const app = await launchAs(network(1), 0, [root], undefined, settings);

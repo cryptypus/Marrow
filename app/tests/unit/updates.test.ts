@@ -10,6 +10,7 @@ import {
   checkForUpdates,
   downloadUpdate,
   restartForUpdate,
+  startUpdateChecks,
   useUpdates,
 } from "../../src/updates/store";
 
@@ -118,7 +119,16 @@ describe("in-app updates", () => {
     expect(useUpdates.getState().canDownload).toBe(true);
     expect(useNotifications.getState().items[0]?.actions?.[0]?.label).toBe("Download Update");
 
-    await downloadUpdate();
+    vi.useFakeTimers();
+    try {
+      startUpdateChecks();
+      const pending = downloadUpdate();
+      useSettings.setState({ values: DEFAULTS });
+      await pending;
+      expect(host.updatesStage).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(useUpdates.getState().status).toBe("ready");
     expect(useUpdates.getState().version).toBe("0.1.7");
     expect(useNotifications.getState().items.at(-1)?.actions?.[0]?.label).toBe("Restart Marrow");

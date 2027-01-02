@@ -130,6 +130,7 @@ function serve(input, output) {
       setTimeout(() => event("initialized"), 5);
       return can;
     },
+    attach: ({ sourcePath }) => answers.launch({ program: sourcePath }),
     launch: (args) => {
       program = args.program;
       lines = readFileSync(program, "utf8").split(/\r?\n/);

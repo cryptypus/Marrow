@@ -140,7 +140,8 @@ function syncSchedule() {
   clearInterval(periodicTimer);
   const mode = setting("marrow.updates.mode");
   if (mode === "manual") return;
-  if (mode === "auto" && useUpdates.getState().canDownload) {
+  const { status, canDownload } = useUpdates.getState();
+  if (mode === "auto" && canDownload && status !== "downloading") {
     void stageUpdate(true);
   }
   periodicTimer = setInterval(() => {

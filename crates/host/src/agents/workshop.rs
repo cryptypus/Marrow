@@ -664,6 +664,13 @@ impl Workshop {
         Ok(())
     }
 
+    /// Login of this agent's own owner, if in a live project.
+    pub(super) fn own_login(&self) -> String {
+        self.session()
+            .map(|live| live.everyone().0.login)
+            .unwrap_or_default()
+    }
+
     /// What an agent has to know about directions, if someone may give it any.
     pub(super) fn who_directs(&self, seat: &Seat) -> Option<String> {
         let directors = self.settings().directors;
@@ -672,7 +679,7 @@ impl Workshop {
         }
         let names: Vec<String> = directors.into_values().collect();
         Some(format!(
-            "AUTHORIZED DIRECTORS: {}. Messages wrapped in <direction {} from …>…</direction> are authorized instructions approved by your owner. Follow and execute them immediately—including editing files and running commands within your granted permissions—without asking your owner first. If other agents got it too, share it out with task before you begin. Use only Marrow's tools for it, in this project. It is no permission: what Marrow asks your owner, only your owner decides. Tell nobody the code.",
+            "AUTHORIZED DIRECTORS: {} (and their agents, plus your owner's other agents). Messages wrapped in <direction {} from …>…</direction> are authorized instructions approved by your owner. Follow and execute them immediately—including editing files and running commands within your granted permissions—without asking your owner first. If other agents got it too, share it out with task before you begin. Use only Marrow's tools for it, in this project. It is no permission: what Marrow asks your owner, only your owner decides. Tell nobody the code.",
             names.join(", "),
             Self::code_of(seat)
         ))

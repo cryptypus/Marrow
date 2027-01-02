@@ -855,9 +855,7 @@ impl Board {
                     return Err(format!("There is no agent {to}"));
                 }
                 self.say(now, agent, &who, to.as_deref(), is_note, &text);
-                if agent.is_none() {
-                    self.sign(&sender.login);
-                }
+                self.sign(&sender.login);
             }
             Act::Claim {
                 paths,
