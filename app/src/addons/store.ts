@@ -3,7 +3,12 @@ import { create } from "zustand";
 import { messageOf } from "../host/bridge";
 import { confirmDone, notify } from "../stores/notifications";
 import { ask } from "../stores/overlay";
-import { BUILTIN_CATALOG, fetchAddonManifest, REPO_RAW_BASE, type AddonCatalogEntry } from "./catalog";
+import {
+  BUILTIN_CATALOG,
+  fetchAddonManifest,
+  REPO_RAW_BASE,
+  type AddonCatalogEntry,
+} from "./catalog";
 import { activateGitLensAddon, deactivateGitLensAddon } from "./gitlens";
 import { activatePlatformIoAddon, deactivatePlatformIoAddon } from "./platformio";
 
@@ -93,9 +98,7 @@ export function parseAddonManifest(raw: string): AddonManifest {
           : "Marrow Addons",
     description: typeof obj.description === "string" ? obj.description : "",
     repository:
-      typeof obj.repository === "string"
-        ? obj.repository
-        : "https://github.com/cryptypus/Marrow",
+      typeof obj.repository === "string" ? obj.repository : "https://github.com/cryptypus/Marrow",
     permissions,
     readme: typeof obj.readme === "string" ? obj.readme : undefined,
   };
@@ -145,7 +148,10 @@ export function restoreInstalledAddons() {
 }
 
 /** Downloads an addon manifest from the repository, asks the user to approve its permissions, and activates it. */
-export async function installAddon(entry: AddonCatalogEntry, skipConfirm = false): Promise<boolean> {
+export async function installAddon(
+  entry: AddonCatalogEntry,
+  skipConfirm = false,
+): Promise<boolean> {
   useAddons.setState({ installingId: entry.id });
   try {
     const source = `${REPO_RAW_BASE}/${entry.manifestPath}`;

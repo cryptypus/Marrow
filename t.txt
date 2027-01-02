@@ -1,0 +1,11 @@
+ID	Title	Severity	Category	Location
+F-01	rustup-init is downloaded and executed without checksum or signature check	Medium	Security / supply chain	crates/host/src/compiler.rs (bootstrap_rustup, ~441–510), platform.rs:290–300
+F-02	PlatformIO addon injects project-controlled env name into terminal shell	Medium	Security / command injection	app/src/addons/platformio.ts:137–151, app/src/addons/platformio.ts:60–... (parsePlatformIoIni)
+F-03	Agent approval defaults to direct live editing; Free mode edits without per-edit approval	Medium	Security / architecture (agentic)	app/src/agents/AgentsView.tsx:106–110,146; crates/host/src/agents/tools/files.rs:78–210; workshop.rs:1037–1107
+F-04	Main-window Tauri commands are unscoped (any path, any program, any local port)	Medium	Architecture / defense in depth	app/src-tauri/src/commands.rs:271–450, 601–679, 705–827; capabilities/main.json
+F-05	Clone cancellation command is blocked by the capability allowlist	Medium	Reliability / configuration (integration bug)	build.rs COMMANDS; capabilities/main.json; commands.rs:108,633; bridge.ts:653
+F-06	Addon signature verification is dead code and not cryptographic	Low	Security / design gap	crates/host/src/addons.rs:1–15, 341–346; app/src/addons/store.ts (installAddon); addons/catalog.json
+F-07	Browser iframe keeps allow-same-origin and allow-popups with no navigation guard	Low (unverified exploit)	Security / hardening	app/src/browser/BrowserEditor.tsx:14, 254–258; app/src-tauri/src/browser.rs
+F-08	Stranger admission limit is a non-atomic check-then-increment	Low	Security / concurrency	crates/host/src/live/server.rs:574–580
+F-09	Addon catalog and manifest come from the open project and GitHub raw without integrity checks	Low	Security / configuration	app/src/addons/catalog.ts (loadAddonCatalog, readLocalText); app/src/addons/store.ts (fetchManifestRaw)
+F-10	Backup pruning trusts paths in local metadata JSON	Low / Informational	Security (local only)	crates/host/src/backup.rs (prune_snapshots)

@@ -127,7 +127,12 @@ export async function loadAddonCatalog(): Promise<AddonCatalog> {
 export async function fetchAddonManifest(entry: AddonCatalogEntry): Promise<string> {
   const known = parseAddonCatalog(bundledCatalog).addons.find((item) => item.id === entry.id);
   const expected = manifests.get(entry.id);
-  if (!known || !expected || known.manifestPath !== entry.manifestPath || known.version !== entry.version) {
+  if (
+    !known ||
+    !expected ||
+    known.manifestPath !== entry.manifestPath ||
+    known.version !== entry.version
+  ) {
     throw new Error("Unknown addon or version.");
   }
   return verifiedText(known.manifestPath, expected);
