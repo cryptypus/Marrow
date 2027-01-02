@@ -6,7 +6,12 @@ import { DEFAULTS, merge, problemWith } from "../../src/settings/schema";
 import { useNotifications } from "../../src/stores/notifications";
 import type { flushSession } from "../../src/stores/session";
 import { useSettings } from "../../src/stores/settings";
-import { checkForUpdates, restartForUpdate, useUpdates } from "../../src/updates/store";
+import {
+  checkForUpdates,
+  downloadUpdate,
+  restartForUpdate,
+  useUpdates,
+} from "../../src/updates/store";
 
 vi.mock("../../src/host/bridge", async (original) => {
   const bridge = await original<typeof import("../../src/host/bridge")>();
@@ -84,5 +89,38 @@ describe("in-app updates", () => {
     expect(host.updatesRestart).not.toHaveBeenCalled();
     expect(useUpdates.getState().status).toBe("ready");
     expect(body.inert).toBe(false);
+  });
+
+  it("does not notify on silent background staging errors", async () => {
+    vi.mocked(host.updatesSupported).mockResolvedValue(true);
+    vi.mocked(host.updatesStage).mockRejectedValue(new Error("offline"));
+    await checkForUpdates({ silent: true });
+    expect(useUpdates.getState().status).toBe("error");
+    expect(useNotifications.getState().items).toHaveLength(0);
+  });
+
+  it("downloads an available update in notify mode and prompts to restart", async () => {
+    useSettings.setState({ values: { ...DEFAULTS, "marrow.updates.mode": "notify" } });
+    vi.mocked(host.updatesSupported).mockResolvedValue(true);
+    vi.mocked(host.updatesCheck).mockResolvedValue({
+      currentVersion: "0.1.6",
+      latestVersion: "0.1.7",
+      updateAvailable: true,
+      releaseUrl: "https://example.com/release",
+      releaseName: null,
+      publishedAt: null,
+      assetUrl: null,
+      assetName: null,
+    });
+    vi.mocked(host.updatesStage).mockResolvedValue("0.1.7");
+
+    await checkForUpdates({ silent: true });
+    expect(useUpdates.getState().canDownload).toBe(true);
+    expect(useNotifications.getState().items[0]?.actions?.[0]?.label).toBe("Download Update");
+
+    await downloadUpdate();
+    expect(useUpdates.getState().status).toBe("ready");
+    expect(useUpdates.getState().version).toBe("0.1.7");
+    expect(useNotifications.getState().items.at(-1)?.actions?.[0]?.label).toBe("Restart Marrow");
   });
 });

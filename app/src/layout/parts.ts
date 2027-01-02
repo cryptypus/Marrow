@@ -14,6 +14,7 @@ export const PARTS = {
       "title.people": "People",
       "title.sidebar": "Side bar button",
       "title.panel": "Panel button",
+      "title.chat": "Chat button",
       "title.browser": "Browser button",
     },
   },

@@ -59,7 +59,7 @@ async function stageUpdate(silent: boolean) {
   } catch (error) {
     const message = messageOf(error);
     useUpdates.setState({ status: "error", error: message });
-    notify(`Update failed: ${message}`);
+    if (!silent) notify(`Update failed: ${message}`);
   }
 }
 
@@ -138,7 +138,11 @@ export async function checkForUpdates(options?: { silent?: boolean }) {
 function syncSchedule() {
   clearTimeout(startupTimer);
   clearInterval(periodicTimer);
-  if (setting("marrow.updates.mode") === "manual") return;
+  const mode = setting("marrow.updates.mode");
+  if (mode === "manual") return;
+  if (mode === "auto" && useUpdates.getState().canDownload) {
+    void stageUpdate(true);
+  }
   periodicTimer = setInterval(() => {
     void checkForUpdates({ silent: true });
   }, PERIODIC_INTERVAL_MS);

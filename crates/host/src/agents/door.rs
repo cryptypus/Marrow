@@ -302,6 +302,7 @@ impl Hall {
 #[derive(Debug, Clone)]
 pub struct Visitor {
     instance: Arc<OnceLock<[u8; 32]>>,
+    cached_address: Arc<Mutex<Option<Address>>>,
     data_dir: PathBuf,
     visitor: String,
     pub program: String,
@@ -317,6 +318,7 @@ impl Visitor {
     pub fn new(data_dir: &Path, program: &str, name: &str, folder: &Path) -> Self {
         Self {
             instance: Arc::default(),
+            cached_address: Arc::default(),
             data_dir: data_dir.to_owned(),
             visitor: hex::encode(rand::random::<[u8; 8]>()),
             program: program.to_owned(),
@@ -325,8 +327,7 @@ impl Visitor {
         }
     }
 
-    fn visit(&self, session: Option<String>, call: Option<(String, Value)>) -> Result<TcpStream> {
-        // Each Door generates a new secret. All clones belong to one editor run.
+    fn read_address(&self) -> Result<Address> {
         let address: Address = fs::read(address_file(&self.data_dir))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -335,15 +336,38 @@ impl Visitor {
         if self.instance.get().is_some_and(|key| key != &instance) {
             return Err(Error::unknown(RESTARTED));
         }
-        let mut stream = TcpStream::connect_timeout(
-            &(Ipv4Addr::LOCALHOST, address.port).into(),
-            Duration::from_secs(3),
-        )
-        .map_err(|_| Error::unknown(NOT_THERE))?;
-        // Concurrent first calls can race with a restart. Check before sending anything.
-        if self.instance.get_or_init(|| instance) != &instance {
-            return Err(Error::unknown(RESTARTED));
-        }
+        Ok(address)
+    }
+
+    fn visit(&self, session: Option<String>, call: Option<(String, Value)>) -> Result<TcpStream> {
+        // Reuse the cached door address on the hot path; re-read door.json if the connection fails.
+        let cached = lock(&self.cached_address).clone();
+        let (address, mut stream) = match cached.and_then(|address| {
+            TcpStream::connect_timeout(
+                &(Ipv4Addr::LOCALHOST, address.port).into(),
+                Duration::from_secs(3),
+            )
+            .ok()
+            .map(|stream| (address, stream))
+        }) {
+            Some(connected) => connected,
+            None => {
+                *lock(&self.cached_address) = None;
+                let address = self.read_address()?;
+                let instance = share::digest(address.secret.as_bytes());
+                let stream = TcpStream::connect_timeout(
+                    &(Ipv4Addr::LOCALHOST, address.port).into(),
+                    Duration::from_secs(3),
+                )
+                .map_err(|_| Error::unknown(NOT_THERE))?;
+                // Concurrent first calls can race with a restart. Check before sending anything.
+                if self.instance.get_or_init(|| instance) != &instance {
+                    return Err(Error::unknown(RESTARTED));
+                }
+                *lock(&self.cached_address) = Some(address.clone());
+                (address, stream)
+            }
+        };
         let mut line = serde_json::to_vec(&Visit {
             secret: address.secret,
             visitor: self.visitor.clone(),
@@ -372,6 +396,12 @@ impl Visitor {
             let mut line = String::new();
             let read = BufReader::new(stream).read_line(&mut line);
             if read.is_err() || line.is_empty() {
+                *lock(&self.cached_address) = None;
+                if let Err(error) = self.read_address()
+                    && error.message == RESTARTED
+                {
+                    return Err(error);
+                }
                 return Err(Error::unknown(GONE));
             }
             serde_json::from_str::<Response>(&line).map_err(Error::unknown)
@@ -433,12 +463,15 @@ impl Visitor {
 
     /// Keep presence only for this instance. Never poll a replacement editor.
     pub fn stay(self) {
-        thread::spawn(move || {
-            if let Ok(mut stream) = self.visit(None, None) {
-                let mut byte = [0];
-                while stream.read(&mut byte).is_ok_and(|count| count > 0) {}
-            }
-        });
+        thread::spawn(move || self.stay_blocking());
+    }
+
+    /// Blocks while the presence connection to this editor instance remains open.
+    pub fn stay_blocking(&self) {
+        if let Ok(mut stream) = self.visit(None, None) {
+            let mut byte = [0];
+            while stream.read(&mut byte).is_ok_and(|count| count > 0) {}
+        }
     }
 }
 

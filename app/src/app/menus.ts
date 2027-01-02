@@ -196,6 +196,7 @@ export const MENUS: { title: string; items: MenuItem[] }[] = [
       "workbench.action.showWelcomePage",
       "marrow.setUp",
       "marrow.updates.check",
+      "marrow.updates.download",
       "marrow.updates.restart",
       "workbench.action.openGlobalKeybindings",
       "-",

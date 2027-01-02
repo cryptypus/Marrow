@@ -63,6 +63,11 @@ pub fn offer(program: &str) -> Option<String> {
     ))
 }
 
+/// Whether this program includes session metadata on MCP calls.
+pub fn uses_meta(program: &str) -> bool {
+    program == "codex"
+}
+
 /// The session a call belongs to, from what the program sends along with it.
 pub fn session_of(program: &str, meta: &Value) -> Option<String> {
     let session = match program {

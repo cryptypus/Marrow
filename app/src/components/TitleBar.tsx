@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Copy,
   Globe,
+  MessageSquare,
   Minus,
   PanelBottom,
   PanelLeft,
@@ -13,6 +14,8 @@ import {
 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { useUnread } from "../agents/groupChat";
+import { useAgents } from "../agents/store";
 import { runCommand } from "../commands/registry";
 import { useShortcut } from "../commands/shortcuts";
 import type { Part } from "../layout/parts";
@@ -44,7 +47,9 @@ export function TitleBar() {
   const root = useProject((state) => state.root);
   const mac = useProject((state) => state.boot.platform === "darwin");
   const narrow = useNarrow();
-  const { sidebar, panel } = useShell((state) => state.layout);
+  const { sidebar, panel, chat } = useShell((state) => state.layout);
+  const hasAgents = useAgents((state) => state.isOn);
+  const unread = useUnread();
   const position = useEditors((state) => state.position);
   const history = useEditors((state) => state.history);
   return (
@@ -118,6 +123,17 @@ export function TitleBar() {
         >
           <PanelBottom size={15} />
         </Toggle>
+        {hasAgents && (
+          <Toggle
+            part="title.chat"
+            label="Chat"
+            command="workbench.action.chat.toggle"
+            on={chat.visible}
+            badge={unread > 0}
+          >
+            <MessageSquare size={15} />
+          </Toggle>
+        )}
         {!narrow && <PluginButtons place="toolbar" />}
         <Hint text="New browser tab" command="marrow.browser.new">
           <button
@@ -142,10 +158,11 @@ interface ToggleProps {
   part: Part;
   command: string;
   on: boolean;
+  badge?: boolean;
   children: ReactNode;
 }
 
-function Toggle({ label, part, command, on, children }: ToggleProps) {
+function Toggle({ label, part, command, on, badge = false, children }: ToggleProps) {
   return (
     <Hint text={`${on ? "Hide" : "Show"} ${label.toLowerCase()}`} command={command}>
       <button
@@ -153,10 +170,16 @@ function Toggle({ label, part, command, on, children }: ToggleProps) {
         aria-label={label}
         data-part={part}
         aria-pressed={on}
-        className={`icon-button ${on ? "text-primary" : ""}`}
+        className={`icon-button relative ${on ? "text-primary" : ""}`}
         onClick={() => runCommand(command)}
       >
         {children}
+        {badge && (
+          <span
+            aria-hidden="true"
+            className="absolute top-1 right-1 size-1.5 rounded-full bg-accent"
+          />
+        )}
       </button>
     </Hint>
   );

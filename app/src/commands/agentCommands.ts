@@ -115,6 +115,14 @@ export function registerAgentCommands(showView: (view: "agents") => void) {
         else openChat();
       },
     },
+    "workbench.action.chat.toggle": {
+      title: "Show or Hide Chat",
+      enabled: isOn,
+      run: () => {
+        if (useShell.getState().layout.chat.visible) useShell.getState().toggleChat();
+        else openChat();
+      },
+    },
     "workbench.action.chat.newChat": {
       title: "New Conversation",
       enabled: isOn,

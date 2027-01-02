@@ -490,12 +490,20 @@ export function SetUp() {
                     disabled={["checking", "downloading", "restarting"].includes(updates.status)}
                     onClick={() =>
                       runCommand(
-                        updates.status === "ready" ? "marrow.updates.restart" : "marrow.updates.check",
+                        updates.status === "ready"
+                          ? "marrow.updates.restart"
+                          : updates.canDownload
+                            ? "marrow.updates.download"
+                            : "marrow.updates.check",
                       )
                     }
                     className="inline-flex h-6 items-center rounded-[3px] border border-border bg-panel px-2.5 text-xs text-primary hover:border-accent hover:bg-hover disabled:opacity-50"
                   >
-                    {updates.status === "ready" ? "Restart Marrow" : "Check now"}
+                    {updates.status === "ready"
+                      ? "Restart Marrow"
+                      : updates.canDownload
+                        ? "Download update"
+                        : "Check now"}
                   </button>
                 </div>
               </div>

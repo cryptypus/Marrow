@@ -6,9 +6,10 @@ use std::{
     borrow::Cow,
     path::Path,
     sync::{
-        Arc, Once,
+        Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
+    thread,
 };
 
 use rmcp::{
@@ -31,16 +32,35 @@ use super::{
 use crate::{Error, Result};
 
 struct Clerk {
-    presence: Arc<Once>,
     visitor: Visitor,
     listening: Arc<AtomicBool>,
 }
+
+static MCP_TOOLS: OnceLock<Vec<McpTool>> = OnceLock::new();
 
 fn described(tool: &Tool) -> McpTool {
     let mut annotations = ToolAnnotations::default();
     annotations.read_only_hint = Some(tool.only_reads);
     annotations.open_world_hint = Some(tool.name == "run");
     McpTool::new(tool.name, tool.about, Arc::new(tool.schema())).with_annotations(annotations)
+}
+
+fn mcp_tools() -> Vec<McpTool> {
+    MCP_TOOLS
+        .get_or_init(|| TOOLS.iter().map(described).collect())
+        .clone()
+}
+
+fn ensure_presence(visitor: &Visitor, listening: &Arc<AtomicBool>) {
+    if listening.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let visitor = visitor.clone();
+    let listening = Arc::clone(listening);
+    thread::spawn(move || {
+        visitor.stay_blocking();
+        listening.store(false, Ordering::Release);
+    });
 }
 
 /// Claude Code goes on by itself when a command in the background has ended. The others known here
@@ -59,12 +79,7 @@ fn how_to_wake(visitor: &Visitor, status: &str) -> String {
 
 impl ServerHandler for Clerk {
     async fn on_initialized(&self, _: rmcp::service::NotificationContext<RoleServer>) {
-        let visitor = self.visitor.clone();
-        let listening = Arc::clone(&self.listening);
-        self.presence.call_once(move || {
-            listening.store(true, Ordering::Release);
-            visitor.stay();
-        });
+        ensure_presence(&self.visitor, &self.listening);
     }
 
     fn get_info(&self) -> ServerConfig {
@@ -78,9 +93,7 @@ impl ServerHandler for Clerk {
         _: Option<PaginatedRequestParams>,
         _: RequestContext<RoleServer>,
     ) -> std::result::Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(
-            TOOLS.iter().map(described).collect(),
-        ))
+        Ok(ListToolsResult::with_all_items(mcp_tools()))
     }
 
     async fn call_tool(
@@ -97,19 +110,15 @@ impl ServerHandler for Clerk {
         }
         let args = Value::Object(request.arguments.unwrap_or_default());
         let visitor = self.visitor.clone();
-        let presence = Arc::clone(&self.presence);
         let listening = Arc::clone(&self.listening);
-        let session = serde_json::to_value(&context.meta)
-            .ok()
+        let session = wake::uses_meta(&visitor.program)
+            .then(|| serde_json::to_value(&context.meta).ok())
+            .flatten()
             .and_then(|meta| wake::session_of(&visitor.program, &meta));
         let reply = tokio::task::spawn_blocking(move || {
             let mut reply = visitor.call_in(session, &name, args);
-            // Tool discovery alone must not bring an agent back after startup.
             if !reply.is_error {
-                presence.call_once(|| {
-                    listening.store(true, Ordering::Release);
-                    visitor.clone().stay();
-                });
+                ensure_presence(&visitor, &listening);
             }
             if name == "status" && !reply.is_error {
                 reply.text.push_str(&how_to_wake(&visitor, &reply.text));
@@ -137,7 +146,6 @@ pub fn serve(data_dir: &Path, program: &str, folder: &Path) -> Result<()> {
     let result = runtime.block_on(async {
         let running = Clerk {
             visitor,
-            presence: Arc::default(),
             listening: Arc::default(),
         }
         .serve(stdio())
