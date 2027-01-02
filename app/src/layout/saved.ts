@@ -109,6 +109,7 @@ function parseGroup(value: unknown): Group {
         "ai",
         "calls",
         "imports",
+        "atlas",
         "plugin",
         "pluginWebview",
       ].includes(string(object(tab["input"])["type"]))

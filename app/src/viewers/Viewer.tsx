@@ -14,6 +14,7 @@ import { MarkdownView } from "./MarkdownView";
 import { MediaView } from "./MediaView";
 
 const PdfView = lazy(() => import("./PdfView"));
+const WorkflowEditor = lazy(() => import("../workflows/WorkflowEditor"));
 
 export interface ViewProps {
   group: string;
@@ -71,6 +72,8 @@ function Content({ kind, ...props }: ViewProps & { kind: ViewerProps["kind"] }) 
       return <ImageView {...props} />;
     case "markdown":
       return <MarkdownView {...props} />;
+    case "workflow":
+      return <WorkflowEditor key={props.file.version} path={props.file.path} />;
     case "video":
     case "audio":
       return <MediaView key={props.file.version} kind={kind} {...props} />;

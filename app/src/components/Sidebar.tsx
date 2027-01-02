@@ -13,6 +13,7 @@ import { useShell } from "../stores/shell";
 import { TestingView } from "../testing/TestingView";
 import { ExplorerView } from "../views/ExplorerView";
 import { SearchView } from "../views/SearchView";
+import { WorkflowsView } from "../workflows/WorkflowsView";
 import { VIEW_INFO } from "./ActivityBar";
 import { Fault } from "./Fault";
 import { Sash } from "./Sash";
@@ -28,6 +29,7 @@ const CONTENT: Record<ViewId, ComponentType<ViewProps>> = {
   git: GitView,
   debug: DebugView,
   testing: TestingView,
+  workflows: WorkflowsView,
   addons: AddonsView,
   plugins: PluginsView,
   live: LiveView,

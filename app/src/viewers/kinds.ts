@@ -4,6 +4,7 @@ import { extensionOf } from "../utils/paths";
 export const VIEW_KINDS = [
   "text",
   "markdown",
+  "workflow",
   "image",
   "video",
   "audio",
@@ -16,6 +17,7 @@ export type ViewKind = (typeof VIEW_KINDS)[number];
 export const VIEW_NAMES: Record<ViewKind, string> = {
   text: "Text",
   markdown: "Preview",
+  workflow: "Workflow",
   image: "Picture",
   video: "Video",
   audio: "Sound",
@@ -35,6 +37,7 @@ const EXTENSIONS: Partial<Record<ViewKind, string[]>> = {
 
 /** How a file is shown at first. What turns out not to be text is then shown as bytes. */
 export function usualView(path: string): ViewKind {
+  if (path.toLowerCase().endsWith(".workflow.json")) return "workflow";
   const extension = extensionOf(path);
   const found = VIEW_KINDS.find((kind) => EXTENSIONS[kind]?.includes(extension));
   return found ?? "text";

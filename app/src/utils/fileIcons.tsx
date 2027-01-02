@@ -1,4 +1,4 @@
-import { File, FileCode } from "lucide-react";
+import { File, FileCode, Workflow } from "lucide-react";
 import type { ComponentType, CSSProperties } from "react";
 import { extensions, light, names } from "virtual:file-icons";
 
@@ -56,7 +56,12 @@ export function iconName(path: string): string | undefined {
   return undefined;
 }
 
+const WorkflowFileIcon: Icon = ({ size = 16, className = "", style }) => (
+  <Workflow size={size} className={`text-accent ${className}`.trim()} style={style} />
+);
+
 export function fileIcon(path: string): Icon {
+  if (path.toLowerCase().endsWith(".workflow.json")) return WorkflowFileIcon;
   const name = iconName(path);
   if (name) return picture(name);
   return PLAIN_CODE.test(path.toLowerCase()) ? FileCode : File;

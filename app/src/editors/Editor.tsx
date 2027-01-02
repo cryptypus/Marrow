@@ -17,6 +17,7 @@ const VersionsEditor = lazy(() => import("../live/VersionsEditor"));
 const BrowserEditor = lazy(() => import("../browser/BrowserEditor"));
 const CallsEditor = lazy(() => import("../architecture/CallsEditor"));
 const ImportsEditor = lazy(() => import("../architecture/ImportsEditor"));
+const WorkflowEditor = lazy(() => import("../workflows/WorkflowEditor"));
 const PluginEditor = lazy(() => import("../plugins/PluginEditor"));
 const PluginWebviewEditor = lazy(() => import("../plugins/PluginWebview"));
 
@@ -57,6 +58,8 @@ export function Editor({ group, input }: { group: string; input: EditorInput }) 
       );
     case "imports":
       return <ImportsEditor key={input.path} path={input.path} />;
+    case "atlas":
+      return <WorkflowEditor />;
     case "plugin":
       return <PluginEditor key={input.id} id={input.id} />;
     case "pluginWebview":

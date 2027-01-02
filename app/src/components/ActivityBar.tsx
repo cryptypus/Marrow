@@ -11,6 +11,7 @@ import {
   Search,
   Settings,
   Users,
+  Workflow,
   Wrench,
 } from "lucide-react";
 
@@ -35,6 +36,7 @@ export const VIEW_INFO: Record<ViewId, { title: string; icon: LucideIcon; comman
   git: { title: "Source control", icon: GitBranch, command: "workbench.view.scm" },
   debug: { title: "Run and debug", icon: Bug, command: "workbench.view.debug" },
   testing: { title: "Testing", icon: FlaskConical, command: "workbench.view.testing" },
+  workflows: { title: "Workflows", icon: Workflow, command: "marrow.view.workflows" },
   addons: { title: "Addons", icon: Package, command: "marrow.view.addons" },
   plugins: { title: "Plugins", icon: Blocks, command: "workbench.view.extensions" },
   live: { title: "Live", icon: Users, command: "marrow.view.live" },

@@ -26,6 +26,7 @@ export type EditorInput =
   | { type: "browser"; id: number; url: string; viewport?: BrowserViewport }
   | { type: "calls"; target: CallTarget }
   | { type: "imports"; path: string }
+  | { type: "atlas" }
   | { type: "plugin"; id: string }
   | { type: "pluginWebview"; pluginId: string; viewId: string; title: string }
   | { type: "welcome" }
@@ -121,6 +122,8 @@ export function editorTitle(input: EditorInput): string {
       return `Calls · ${baseName(input.target.path)}`;
     case "imports":
       return `Imports · ${baseName(input.path)}`;
+    case "atlas":
+      return "Project Atlas";
     case "plugin":
       return `Plugin: ${input.id}`;
     case "pluginWebview":

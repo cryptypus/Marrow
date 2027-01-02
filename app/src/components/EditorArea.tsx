@@ -14,6 +14,7 @@ import {
   Rocket,
   Settings,
   Settings2,
+  Workflow,
   X,
 } from "lucide-react";
 import {
@@ -292,6 +293,7 @@ const ICONS: Partial<Record<EditorInput["type"], LucideIcon>> = {
   work: FileCheck2,
   ai: Settings2,
   browser: Globe,
+  atlas: Workflow,
   plugin: Blocks,
   pluginWebview: Blocks,
   welcome: Rocket,
