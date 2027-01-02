@@ -182,7 +182,7 @@ export function AddonsView({ tools }: ViewProps) {
             onClick={() => setAvailableOpen((v) => !v)}
           >
             {availableOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-            <span>Repository Addons</span>
+            <span>Available Addons</span>
             <span className="ml-auto rounded-full bg-hover px-1.5 text-[11px] font-normal">
               {filteredCatalog.length}
             </span>
@@ -206,8 +206,10 @@ export function AddonsView({ tools }: ViewProps) {
                       </div>
                       <button
                         type="button"
-                        disabled={busy}
-                        aria-label={isInstalled ? `Update ${entry.name}` : `Install ${entry.name}`}
+                        disabled={installingId !== null}
+                        aria-label={
+                          isInstalled ? `Reinstall ${entry.name}` : `Install ${entry.name}`
+                        }
                         className={`button h-6 px-2 text-[11px] ${
                           isInstalled ? "" : "button-primary"
                         }`}
@@ -216,7 +218,7 @@ export function AddonsView({ tools }: ViewProps) {
                         {busy ? (
                           <LoaderCircle size={11} className="motion-safe:animate-spin" />
                         ) : isInstalled ? (
-                          "Installed"
+                          "Reinstall"
                         ) : (
                           "Install"
                         )}

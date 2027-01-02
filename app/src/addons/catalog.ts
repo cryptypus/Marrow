@@ -93,7 +93,13 @@ const manifests = new Map([
   ["platformio", platformio],
 ]);
 
+// Desktop CSP blocks remote requests. These files ship with the matching native runtimes.
+export function usesBundledAddons(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
 async function verifiedText(path: string, expected: string): Promise<string> {
+  if (usesBundledAddons()) return expected;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
   try {

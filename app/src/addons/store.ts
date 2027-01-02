@@ -7,6 +7,7 @@ import {
   BUILTIN_CATALOG,
   fetchAddonManifest,
   REPO_RAW_BASE,
+  usesBundledAddons,
   type AddonCatalogEntry,
 } from "./catalog";
 import { activateGitLensAddon, deactivateGitLensAddon } from "./gitlens";
@@ -147,14 +148,20 @@ export function restoreInstalledAddons() {
   }
 }
 
-/** Downloads an addon manifest from the repository, asks the user to approve its permissions, and activates it. */
+/** Loads a build-matched addon manifest, asks the user to approve its permissions, and activates it. */
 export async function installAddon(
   entry: AddonCatalogEntry,
   skipConfirm = false,
 ): Promise<boolean> {
+  if (useAddons.getState().installingId !== null) {
+    notify("Finish the current addon installation first.");
+    return false;
+  }
   useAddons.setState({ installingId: entry.id });
   try {
-    const source = `${REPO_RAW_BASE}/${entry.manifestPath}`;
+    const source = usesBundledAddons()
+      ? "Bundled with Marrow"
+      : `${REPO_RAW_BASE}/${entry.manifestPath}`;
     const raw = await fetchAddonManifest(entry);
     const manifest = parseAddonManifest(raw);
 
