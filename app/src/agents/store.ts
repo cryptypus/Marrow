@@ -22,6 +22,7 @@ import { setting, useSettings } from "../stores/settings";
 import { useShell } from "../stores/shell";
 import { join, relativeTo } from "../utils/paths";
 import { answerAgents } from "./asks";
+import { tellChatEvents } from "./chatNotifications";
 import { chooseIndexModel } from "./indexSearch";
 
 interface AgentsStore {
@@ -86,7 +87,7 @@ function show(view: AgentsState) {
   const before = useAgents.getState().view;
   useAgents.setState({ view });
   tellQuestions(view.questions, before?.questions ?? []);
-  tellWorks(view, before?.works);
+  tellChatEvents(view, before, seesAgents());
 }
 
 /** Where a question was shown, so that it goes when it was answered somewhere else. */
@@ -120,18 +121,6 @@ function tellQuestions(now: Question[], before: Question[]) {
       ],
     });
     shown.set(question.number, id);
-  }
-}
-
-function tellWorks({ works, seats }: AgentsState, before: AgentWork[] | undefined) {
-  if (!before || seesAgents()) return;
-  for (const work of works) {
-    const isMine = seats.some(({ id }) => id === work.agent);
-    const isNew = !before.some(({ id }) => id === work.id);
-    if (!isMine || !isNew || work.verdict !== "waiting") continue;
-    inform(`${work.name} has finished: ${work.intent}`, {
-      actions: [{ label: "Review", run: () => review(work) }],
-    });
   }
 }
 

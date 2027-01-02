@@ -1,5 +1,7 @@
 import {
   ArrowUp,
+  Bell,
+  BellOff,
   ChevronRight,
   Eye,
   History,
@@ -39,6 +41,7 @@ export function ChatBar() {
   const talk = useChat((state) => state.talk);
   const tab = useChat((state) => state.tab);
   const unread = useUnread();
+  const notificationStyle = useSetting("ai.notifications.style");
   const tabClass = (isShown: boolean) =>
     `flex h-full items-center gap-1.5 border-b text-xs ${isShown ? "border-accent text-primary" : "border-transparent text-secondary hover:text-primary"}`;
   return (
@@ -79,6 +82,13 @@ export function ChatBar() {
             )}
           </button>
         </div>
+        {tab === "everyone" && (
+          <IconButton
+            label="Notification preferences"
+            icon={notificationStyle === "off" ? BellOff : Bell}
+            onClick={() => runCommand("marrow.agents.notifications")}
+          />
+        )}
         {tab === "model" && (
           <>
             <IconButton label="New conversation" icon={Plus} onClick={() => newTalk()} />

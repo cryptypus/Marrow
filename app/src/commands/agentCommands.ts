@@ -1,5 +1,6 @@
 /** Commands for agents and models. All but the first are there only while AI is on. */
 import { controlTalk, newTalk, openChat, useChat } from "../agents/chat";
+import { pickNotificationPreferences } from "../agents/chatNotifications";
 import { setDismissed, useFolded } from "../agents/boardView";
 import { type ProgramId, PROGRAMS, newTask, startProgram, stopAllAgents } from "../agents/actions";
 import { useAiPage } from "../agents/AiEditor";
@@ -232,6 +233,11 @@ export function registerAgentCommands(showView: (view: "agents") => void) {
       run: () => showView("agents"),
     },
     "marrow.agents.chat": { title: "Open Group Chat", enabled: isOn, run: openGroupChat },
+    "marrow.agents.notifications": {
+      title: "Notification Preferences…",
+      enabled: isOn,
+      run: pickNotificationPreferences,
+    },
     "marrow.agents.new": {
       title: "New Agent",
       enabled: isOn,

@@ -28,6 +28,7 @@ import {
   whoAmI,
 } from "./groupChat";
 import { PROGRAM_ICONS, programOf } from "./programs";
+import { mentionsMe } from "./chatNotifications";
 import { isAsleep, useAgents } from "./store";
 
 const NO_MESSAGES: AgentMessage[] = [];
@@ -37,10 +38,12 @@ const NO_PEOPLE: Person[] = [];
 const useAll = () => {
   const messages = useAgents((state) => state.view?.messages) ?? NO_MESSAGES;
   const agents = useAgents((state) => state.view?.agents) ?? NO_AGENTS;
+  const seats = useAgents((state) => state.view?.seats);
   const project = useCurrentProject();
   return {
     messages,
     agents,
+    seatIds: useMemo(() => seats?.map(({ id }) => id) ?? [], [seats]),
     people: project?.people ?? NO_PEOPLE,
     me: whoAmI(project),
   };
@@ -48,7 +51,7 @@ const useAll = () => {
 
 /** All people and agents of the project, in one conversation. */
 export function GroupChat() {
-  const { messages, agents, people, me } = useAll();
+  const { messages, agents, seatIds, people, me } = useAll();
   const box = useRef<HTMLDivElement>(null);
   useEnd(box);
   useEffect(() => {
@@ -81,6 +84,8 @@ export function GroupChat() {
                 agents={agents}
                 people={people}
                 names={names}
+                me={me}
+                seatIds={seatIds}
               />
             </Fragment>
           ))}
@@ -135,9 +140,20 @@ interface SaidProps {
   agents: AgentInfo[];
   people: Person[];
   names: string[];
+  me: ReturnType<typeof whoAmI>;
+  seatIds: string[];
 }
 
-function Said({ block: { first, messages }, isOwn, isNews, agents, people, names }: SaidProps) {
+function Said({
+  block: { first, messages },
+  isOwn,
+  isNews,
+  agents,
+  people,
+  names,
+  me,
+  seatIds,
+}: SaidProps) {
   const { to, isNote, at } = first;
   const [id, from] = isNews ? ["marrow", "Marrow"] : [first.agent, first.from];
   const time = new Date(at);
@@ -162,18 +178,24 @@ function Said({ block: { first, messages }, isOwn, isNews, agents, people, names
             {time.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </time>
         </p>
-        {messages.map((message) => (
-          <Menu key={message.number} entries={() => menuFor("message", message)}>
-            <div
-              className={`group flex items-start ${isOwn ? "rounded-[3px] bg-active px-2.5 py-1.5" : ""}`}
-            >
-              <Text text={message.text} names={names} />
-              {!isOwn && (
-                <More entries={() => menuFor("message", message)} label="More for this message" />
-              )}
-            </div>
-          </Menu>
-        ))}
+        {messages.map((message) => {
+          const isMention = !isOwn && !isNews && mentionsMe(message, me, seatIds);
+          return (
+            <Menu key={message.number} entries={() => menuFor("message", message)}>
+              <div
+                className={`group flex items-start ${isOwn ? "rounded-[3px] bg-active px-2.5 py-1.5" : isMention ? "border-l-2 border-accent pl-2" : ""}`}
+              >
+                <Text text={message.text} names={names} />
+                {!isOwn && (
+                  <More
+                    entries={() => menuFor("message", message)}
+                    label="More for this message"
+                  />
+                )}
+              </div>
+            </Menu>
+          );
+        })}
       </div>
     </div>
   );
